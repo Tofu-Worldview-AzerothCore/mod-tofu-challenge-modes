@@ -166,6 +166,7 @@ public:
     // The shrine's rules text ("Hardcore: if you die, ..."), and its grouping sentence (empty for Progression). mod-forever-journal shows the same text.
     std::string describe(ChallengeModeSettings setting) const;
     std::string describeGroupRule(ChallengeModeSettings setting) const;
+    [[nodiscard]] static std::string codeItemName(std::string const& group); // the item a mod-tcg-vendors reward_group key stands for; an unknown key is given back as it is
     std::string exemptItemNames(ChallengeModeSettings setting) const; // names of the items in <Mode>.ExemptItems (Self-Made, Threadbare) as an Oxford-comma list; empty when none
     bool isEquipAllowed(Player* player, Item* item, std::string* reason = nullptr) const;
     // Threadbare: whether a blue (Rare) item may be worn, because the character is on Progression and has reached the level cap of the item's expansion.

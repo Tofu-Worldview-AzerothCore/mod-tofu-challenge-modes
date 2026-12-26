@@ -274,7 +274,7 @@ namespace
         for (auto const& [group, code] : codes)
         {
             auto info = TCG_REWARD_INFO.find(group);
-            std::string const itemName = info != TCG_REWARD_INFO.end() ? info->second.itemName : group;
+            std::string const itemName = ChallengeModes::codeItemName(group);
             std::string const vendors = info != TCG_REWARD_INFO.end() ? info->second.vendors : "any TCG vendor";
             text += "\n\n" + itemName + ": " + code + "\nRedeem it with " + vendors + ".";
         }
@@ -1017,6 +1017,12 @@ static std::string EndsText()
     return sChallengeModes->fullRunEnabled ? " Ends at level 80, or with Progression, when you beat the final raid." : " Ends at level 80.";
 }
 
+std::string ChallengeModes::codeItemName(std::string const& group)
+{
+    auto info = TCG_REWARD_INFO.find(group);
+    return info != TCG_REWARD_INFO.end() ? info->second.itemName : group;
+}
+
 std::string ChallengeModes::describe(ChallengeModeSettings setting) const
 {
     switch (setting)
@@ -1034,7 +1040,7 @@ std::string ChallengeModes::describe(ChallengeModeSettings setting) const
         case SETTING_EXILED:
             return "Exiled: you are banished from GM Island. No portal, hearthstone, or summons will take you there." + EndsText();
         case SETTING_PROGRESSION:
-            return std::string("Progression: the world opens up raid tier by raid tier, starting in Classic, and your level cap rises as you clear each tier. Rewards at level 80. Ends when you clear the final raid tier.") + (fullRunEnabled ? " Any challenge you take with it stays on past level 80 too, until you beat the final raid." : "");
+            return std::string("Progression: the world opens up raid tier by raid tier, starting in Classic, and your level cap rises as you clear each tier. Each expansion you finish pays its own reward. Ends when you clear the final raid tier.") + (fullRunEnabled ? " Any challenge you take with it stays on past level 80 too, until you beat the final raid." : "");
         case SETTING_SEMI_HARDCORE:
             return "Semi-Hardcore: dying destroys your worn gear and gold.";
         case SETTING_SLOW_XP_GAIN:

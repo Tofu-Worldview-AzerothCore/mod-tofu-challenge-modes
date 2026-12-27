@@ -65,6 +65,20 @@ struct ChallengeItemReward
     uint32 count;
 };
 
+// A line of a challenge's short rules.
+enum ChallengeRuleKind : char
+{
+    CHALLENGE_RULE_FACT  = 'W', // how it ends, and with whom you may deal
+    CHALLENGE_RULE_LIMIT = 'R', // what you may not do
+    CHALLENGE_RULE_NOTE  = 'G'  // what the line above it means
+};
+
+struct ChallengeRule
+{
+    ChallengeRuleKind kind;
+    std::string text;
+};
+
 // Everything the conf file says about one challenge. Keys are "<ConfName>.<Option>", for example "Hardcore.TitleRewards".
 struct ChallengeDefinition
 {
@@ -168,6 +182,7 @@ public:
     // The shrine's rules text ("Hardcore: if you die, ..."), and its grouping sentence (empty for Progression). mod-forever-journal shows the same text.
     std::string describe(ChallengeModeSettings setting) const;
     std::string describeGroupRule(ChallengeModeSettings setting) const;
+    std::vector<ChallengeRule> shortRules(ChallengeModeSettings setting) const; // the same rules as a few short lines, for mod-forever-journal's tooltips
     [[nodiscard]] static std::string codeItemName(std::string const& group); // the item a mod-tcg-vendors reward_group key stands for; an unknown key is given back as it is
     std::string exemptItemNames(ChallengeModeSettings setting) const; // names of the items in <Mode>.ExemptItems (Self-Made, Threadbare) as an Oxford-comma list; empty when none
     bool isEquipAllowed(Player* player, Item* item, std::string* reason = nullptr) const;

@@ -1120,6 +1120,61 @@ std::string ChallengeModes::describe(ChallengeModeSettings setting) const
     }
 }
 
+std::vector<ChallengeRule> ChallengeModes::shortRules(ChallengeModeSettings setting) const
+{
+    if (!challengeEnabled(setting))
+        return {};
+    std::vector<ChallengeRule> rules;
+    if (setting != SETTING_PROGRESSION)
+    {
+        rules.push_back({ CHALLENGE_RULE_FACT, fullRunEnabled ? "Challenge is completed at level 80, or at the final raid tier if Progression is also enabled." : "Challenge is completed at level 80." });
+        std::string with;
+        for (auto const& [on, what] : { std::pair<bool, char const*>{ tradeRestriction, "trading" }, { mailRestriction, "mailing" }, { auctionRestriction, "auctions" }, { groupRestriction, "groups (party/raid)" }, { guildRestriction, "guilds" } })
+            if (on)
+                with += (with.empty() ? "" : ", ") + std::string(what);
+        if (std::size_t const last = with.rfind(", "); last != std::string::npos)
+            with.insert(last + 2, "and ");
+        if (!with.empty())
+            rules.push_back({ CHALLENGE_RULE_FACT, "Restricted to engaging with only other Challenge characters (a character with any non-Progression Challenge enabled, or that has finished one): " + with + "." });
+    }
+    switch (setting)
+    {
+        case SETTING_HARDCORE:
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Death is permanent." });
+            rules.push_back({ CHALLENGE_RULE_NOTE, "Upon death, your spirit, capable only of chatter, will haunt the Guild Hub." });
+            break;
+        case SETTING_SELF_CRAFTED:
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Equip only gear YOU have crafted." });
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Exceptions: starting gear, quest items, profession tools, bags, shirts, and tabards. If Progression is enabled, Heirlooms as well, but only while at your Progression-enforced level cap." });
+            break;
+        case SETTING_ITEM_QUALITY_LEVEL:
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Equip only uncommon-quality or lower gear." });
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Exceptions: If Progression is enabled, rare-quality from the current and previous expansions, once you reach that expansion's level cap; and Heirlooms, but only while at your Progression-enforced level cap." });
+            break;
+        case SETTING_ONE_RATE:
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Experience rate from all sources is locked to x1." });
+            break;
+        case SETTING_QUEST_XP_ONLY:
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Experience can be gained only from Quests and Exploration. Exploration experience gets a x" + Acore::StringFormat("{:g}", exploreXpMultiplier) + " stacking bonus." });
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "Instant travel is semi-restricted." });
+            rules.push_back({ CHALLENGE_RULE_NOTE, "The Pocket Portal only goes to and from the Guild Hub, instant Flight Paths are disabled, and AltBots can be summoned only from within 10 yards." });
+            break;
+        case SETTING_EXILED:
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "You cannot enter the Guild Hub by any means." });
+            break;
+        case SETTING_PROGRESSION:
+            rules.push_back({ CHALLENGE_RULE_FACT, "Progression is completed once you have beaten the final raid tier: Halion, at Ruby Sanctum." });
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "You must complete the raid tiers and their associated content in order." });
+            rules.push_back({ CHALLENGE_RULE_LIMIT, "You are level-locked to the raid tier's appropriate level until you complete it." });
+            if (progressionGroupsByExpansion)
+                rules.push_back({ CHALLENGE_RULE_LIMIT, "Restricted to grouping with only characters from the same expansion or an earlier one." });
+            break;
+        default:
+            return {};
+    }
+    return rules;
+}
+
 std::string ChallengeModes::describeGroupRule(ChallengeModeSettings setting) const
 {
     if (setting == SETTING_PROGRESSION)

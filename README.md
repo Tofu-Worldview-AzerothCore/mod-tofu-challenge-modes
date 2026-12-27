@@ -10,7 +10,7 @@ Fork of [mod-challenge-modes](https://github.com/ZhengPeiRu21/mod-challenge-mode
 
 ## Install
 
-Clone into `modules/` of your AzerothCore source, re-run CMake, and rebuild. Copy `conf/challenge_modes.conf.dist` to `challenge_modes.conf`. Set `EnablePlayerSettings = 1` in `worldserver.conf`.
+Clone into your AzerothCore source: `git clone https://github.com/Tofu-Worldview-AzerothCore/mod-tofu-challenge-modes modules/mod-challenge-modes`, re-run CMake, and rebuild. Copy `conf/challenge_modes.conf.dist` to `challenge_modes.conf`. Set `EnablePlayerSettings = 1` in `worldserver.conf`.
 
 Requires the Tofu Worldview forks of mod-forever-journal (where challenges are taken) and mod-individual-progression, and spell 900083 on server and client.
 

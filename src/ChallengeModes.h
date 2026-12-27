@@ -65,6 +65,15 @@ struct ChallengeItemReward
     uint32 count;
 };
 
+// A new character's answer to whether it takes challenges, player setting mod-tofu-challenge-choice, index 0 (ChallengeModes.FirstLoginChoice.Enable). Never renumber.
+enum ChallengeChoice : uint32
+{
+    CHALLENGE_CHOICE_NONE = 0, // never asked: a character from before the choice, or a bot
+    CHALLENGE_CHOICE_OPEN = 1, // asked, not answered
+    CHALLENGE_CHOICE_NO   = 2, // never wants challenges
+    CHALLENGE_CHOICE_YES  = 3  // took what it wanted
+};
+
 // A line of a challenge's short rules.
 enum ChallengeRuleKind : char
 {
@@ -116,6 +125,7 @@ public:
     uint32 challengeGuildId = 0; // ChallengeModes.Guild.Id: guild a character joins when it takes its first challenge (0 = off); always a challenge guild
     bool guildRestriction = false; // ChallengeModes.Guild.Restriction: challenge guilds and other guilds do not mix (ChallengeModes_GuildRules)
     std::unordered_set<uint32> openGuildIds; // StarterGuild.Alliance and .Horde (mod-starter-guild): never a challenge guild, whoever leads it, because every new character joins it
+    bool firstLoginChoice = false; // ChallengeModes.FirstLoginChoice.Enable: a new character says first whether it takes challenges
     bool progressionGroupsByExpansion = false; // IndividualProgression.Tofu.GroupByExpansion.Enable: mod-individual-progression keeps the rule, this module only describes it
     uint32 itemQualityMax = ITEM_QUALITY_UNCOMMON;
     uint32 outlandItemLevel = 85; // ItemQualityLevel.Rare.OutlandItemLevel: blue gear from this item level on is Outland's
@@ -170,6 +180,10 @@ public:
     std::string activeChallengeList(Player* player) const;
     // Taking challenges, for the Journal's pages (the shrine only gives directions). A refusal comes with its reason, a sentence for the player.
     bool canTakeChallenges(Player const* player, std::string* reason = nullptr) const; // challenges are on, and the character is level 1, or a death knight up to level 55
+    // A new character that has not said yet whether it takes challenges. Until it does it cannot group, trade, take player mail, bid at auction, or use the guild bank, so that nothing reaches it before its challenges start. Ends without an answer when it passes the level for challenges.
+    bool isUndecided(Player const* player) const;
+    // Its answer, for good: these challenges (Progression included), or none for never. False, with the reason, when it is not undecided or none of them could be taken; it stays undecided then.
+    bool decide(Player* player, std::vector<ChallengeModeSettings> const& settings, std::string* reason = nullptr) const;
     bool isOfferable(Player* player, ChallengeModeSettings setting) const; // the mode is on, not held, and does not exclude one that is held
     bool takeChallenge(Player* player, ChallengeModeSettings setting, std::string* reason = nullptr, bool anyLevel = false) const; // checks everything, then turns the challenge on for good; anyLevel (GM command .challenge add) leaves out the level rule
     // The status buffs. statusLines is what a buff's tooltip lists under its own text. CHALLENGE_BUFF_ACTIVE: each active challenge, then "Progression: <next goal> (stage N)". CHALLENGE_BUFF_SOME: each finished challenge. Empty for the others, and for a buff the character does not have.

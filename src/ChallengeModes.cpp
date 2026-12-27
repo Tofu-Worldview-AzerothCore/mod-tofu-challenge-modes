@@ -82,9 +82,14 @@ namespace
     constexpr uint32 FULL_RUN_ACHIEVEMENT = 60299; // Making the Impossible Possible
     constexpr uint32 FULL_RUN_CRITERION_ASSET = 16000000 + 60656; // the made-up creature ID on its criterion 60656, which only this module advances
 
+    std::string const CHOICE_SOURCE = "mod-tofu-challenge-choice"; // index 0, a ChallengeChoice
+    constexpr char const* CHOICE_WAITS = "Choose first whether this character takes challenges, on the Journal's page Challenges and Progression. Until then it cannot group, trade, take mail, bid at auction, or use the guild bank.";
+
     // Values of SETTING_FULL_RUN_CREDIT.
     constexpr uint32 FULL_RUN_CREDIT_OWED = 1;
     constexpr uint32 FULL_RUN_CREDIT_GIVEN = 2;
+
+    bool IsUndecidedOffline(ObjectGuid guid);
 
     // What both sides of a refused group, trade, letter, auction, or guild are told.
     constexpr char const* DEALINGS_RULE = "Challenge Characters can only group, trade, mail, use auctions, and share a guild with other Challenge Characters (a character that has at least one Challenge enabled, or has finished one).";
@@ -95,8 +100,17 @@ namespace
         return other + (readerRestricted ? " is not a Challenge Character, while you are one. " : " is a Challenge Character, while you are not one. ") + DEALINGS_RULE;
     }
 
+    std::string UndecidedText(std::string const& other)
+    {
+        return other + " has not chosen yet whether to take challenges, and cannot group, trade, get mail, or sell to others until then. Log in to it and answer in the Journal.";
+    }
+
     std::string ApartText(Player* reader, Player* other)
     {
+        if (sChallengeModes->isUndecided(reader))
+            return CHOICE_WAITS;
+        if (sChallengeModes->isUndecided(other))
+            return UndecidedText(other->GetName());
         bool const readerRestricted = sChallengeModes->hasRestrictingChallenge(reader);
         std::string text = ApartText(readerRestricted, other->GetName());
 #ifdef TOFU_HAS_PLAYERBOTS
@@ -110,6 +124,16 @@ namespace
     {
         std::string name;
         return sCharacterCache->GetCharacterNameByGuid(guid, name) ? name : "That character";
+    }
+
+    // The other character may be offline.
+    std::string ApartText(Player* reader, ObjectGuid other)
+    {
+        if (Player* online = ObjectAccessor::FindConnectedPlayer(other))
+            return ApartText(reader, online);
+        if (sChallengeModes->isUndecided(reader))
+            return CHOICE_WAITS;
+        return IsUndecidedOffline(other) ? UndecidedText(NameOf(other)) : ApartText(sChallengeModes->hasRestrictingChallenge(reader), NameOf(other));
     }
 
     void SendSys(Player* player, std::string const& text)
@@ -394,6 +418,8 @@ bool ChallengeModes::isFullRun(Player* player) const
 
 bool ChallengeModes::canGroupTogether(Player* first, Player* second) const
 {
+    if (isUndecided(first) || isUndecided(second))
+        return false;
     bool const firstRestricted = hasRestrictingChallenge(first);
     if (firstRestricted == hasRestrictingChallenge(second))
         return true;
@@ -404,10 +430,13 @@ bool ChallengeModes::canGroupTogether(Player* first, Player* second) const
 
 namespace
 {
+    uint8 LastLevelToTake(uint8 classId) { return classId == CLASS_DEATH_KNIGHT ? 55 : 1; }
+
     // The module's settings of a character that may be offline.
     struct DealState
     {
         bool restricted = false;
+        bool undecided = false;
         bool finishedOne = false;
         bool gm = false;
     };
@@ -416,6 +445,7 @@ namespace
     {
         DealState state;
         state.restricted = sChallengeModes->hasRestrictingChallenge(player);
+        state.undecided = sChallengeModes->isUndecided(player);
         state.finishedOne = player->GetPlayerSetting(SETTING_SOURCE, SETTING_COMPLETED).value != 0;
         state.gm = player->GetSession() && player->GetSession()->GetSecurity() > SEC_PLAYER;
         return state;
@@ -448,10 +478,17 @@ namespace
             if (setting != SETTING_PROGRESSION && sChallengeModes->challengeEnabled(setting) && value(SETTING_SOURCE, setting))
                 state.restricted = true;
         state.finishedOne = value(SETTING_SOURCE, SETTING_COMPLETED) != 0;
+        CharacterCacheEntry const* cached = sCharacterCache->GetCharacterCacheByGuid(guid);
+        state.undecided = sChallengeModes->firstLoginChoice && value(CHOICE_SOURCE, 0) == CHALLENGE_CHOICE_OPEN && cached && cached->Level <= LastLevelToTake(cached->Class);
         uint32 const account = sCharacterCache->GetCharacterAccountIdByGuid(guid);
         state.gm = account && AccountMgr::GetSecurity(account) > SEC_PLAYER;
         return state;
     }
+}
+
+namespace
+{
+    bool IsUndecidedOffline(ObjectGuid guid) { return ReadDealState(guid).undecided; }
 }
 
 bool ChallengeModes::canDealWith(Player* player, ObjectGuid other) const
@@ -462,7 +499,11 @@ bool ChallengeModes::canDealWith(Player* player, ObjectGuid other) const
     if (mine.gm)
         return true;
     DealState const theirs = ReadDealState(other);
-    if (theirs.gm || mine.restricted == theirs.restricted)
+    if (theirs.gm)
+        return true;
+    if (mine.undecided || theirs.undecided)
+        return false;
+    if (mine.restricted == theirs.restricted)
         return true;
     // Exactly one of them is restricted; the other may have finished a challenge.
     return mine.restricted ? theirs.finishedOne : mine.finishedOne;
@@ -624,6 +665,11 @@ std::string ChallengeModes::activeChallengeList(Player* player) const
     return list;
 }
 
+namespace
+{
+    uint32 ChoiceOf(Player const* player) { return const_cast<Player*>(player)->GetPlayerSetting(CHOICE_SOURCE, 0).value; }
+}
+
 // Level 1, or a death knight up to level 55: the characters the shrine shows itself to.
 bool ChallengeModes::canTakeChallenges(Player const* player, std::string* reason) const
 {
@@ -633,12 +679,47 @@ bool ChallengeModes::canTakeChallenges(Player const* player, std::string* reason
             *reason = "Challenges are off on this server.";
         return false;
     }
-    if (player->GetLevel() > (player->getClass() == CLASS_DEATH_KNIGHT ? 55 : 1))
+    if (player->GetLevel() > LastLevelToTake(player->getClass()))
     {
         if (reason)
             *reason = "Challenges can only be taken at level 1, or up to level 55 on a death knight.";
         return false;
     }
+    uint32 const choice = ChoiceOf(player);
+    if (choice == CHALLENGE_CHOICE_NO || choice == CHALLENGE_CHOICE_YES)
+    {
+        if (reason)
+            *reason = choice == CHALLENGE_CHOICE_NO ? "This character chose never to take challenges." : "This character has already chosen its challenges.";
+        return false;
+    }
+    return true;
+}
+
+bool ChallengeModes::isUndecided(Player const* player) const
+{
+    return player && enabled() && firstLoginChoice && player->GetLevel() <= LastLevelToTake(player->getClass()) && ChoiceOf(player) == CHALLENGE_CHOICE_OPEN;
+}
+
+bool ChallengeModes::decide(Player* player, std::vector<ChallengeModeSettings> const& settings, std::string* reason) const
+{
+    if (!isUndecided(player))
+    {
+        if (reason)
+            *reason = "This character has already chosen, or is past the level for challenges.";
+        return false;
+    }
+    bool took = settings.empty();
+    for (ChallengeModeSettings setting : settings)
+        if (std::string why; takeChallenge(player, setting, &why))
+            took = true;
+        else if (reason)
+            *reason += (reason->empty() ? "" : " ") + getDisplayName(setting) + ": " + why;
+    if (!took)
+        return false;
+    // Taken one by one before (an old Journal's Take) counts as yes too.
+    bool const none = settings.empty() && std::none_of(ALL_CHALLENGES.begin(), ALL_CHALLENGES.end(), [&](ChallengeModeSettings setting) { return challengeEnabledForPlayer(setting, player); });
+    player->UpdatePlayerSetting(CHOICE_SOURCE, 0, none ? CHALLENGE_CHOICE_NO : CHALLENGE_CHOICE_YES);
+    LOG_INFO("module", "mod-challenge-modes: {} (guid {}) chose {}.", player->GetName(), player->GetGUID().GetCounter(), none ? "never to take challenges" : "its challenges");
     return true;
 }
 
@@ -1697,6 +1778,7 @@ private:
         sChallengeModes->blockDeathKnightSkip = sConfigMgr->GetOption<bool>("ChallengeModes.BlockDeathKnightSkip", true);
         sChallengeModes->challengeGuildId = sConfigMgr->GetOption<uint32>("ChallengeModes.Guild.Id", 0);
         sChallengeModes->guildRestriction = sConfigMgr->GetOption<bool>("ChallengeModes.Guild.Restriction", false);
+        sChallengeModes->firstLoginChoice = sConfigMgr->GetOption<bool>("ChallengeModes.FirstLoginChoice.Enable", false);
         sChallengeModes->progressionGroupsByExpansion = sConfigMgr->GetOption<bool>("IndividualProgression.Tofu.GroupByExpansion.Enable", false, false); // mod-individual-progression's own key
         sChallengeModes->openGuildIds.clear();
         for (char const* key : { "StarterGuild.Alliance", "StarterGuild.Horde" }) // mod-starter-guild's own keys
@@ -2150,6 +2232,11 @@ public:
     {
         if (!sChallengeModes->enabled() || !sChallengeModes->groupRestriction)
             return true;
+        if (sChallengeModes->isUndecided(player))
+        {
+            SendSys(player, CHOICE_WAITS);
+            return false;
+        }
         Group* group = player->GetGroup();
         // A group the dungeon finder already formed is continuing its run: it was checked when it formed
         if (group && group->isLFGGroup())
@@ -2583,7 +2670,7 @@ public:
             return true;
 #ifdef TOFU_HAS_SEEK
         // A bot on a visit counts as a challenge character.
-        if (TofuSeek::IsSeeking(player) || TofuSeek::IsSeeking(target))
+        if ((TofuSeek::IsSeeking(player) || TofuSeek::IsSeeking(target)) && !sChallengeModes->isUndecided(player) && !sChallengeModes->isUndecided(target))
             return true;
 #endif
         if (sChallengeModes->canDealWith(player, target->GetGUID()))
@@ -2608,9 +2695,9 @@ public:
         if (item && !money && !cod && MayShare(player, receiver, item->GetEntry()))
             return true;
         // A challenge character may give things away, but not sell them by mail.
-        if (sChallengeModes->hasRestrictingChallenge(player) && !cod)
+        if ((sChallengeModes->hasRestrictingChallenge(player) || sChallengeModes->isUndecided(player)) && !cod)
             return true;
-        SendSys(player, ApartText(sChallengeModes->hasRestrictingChallenge(player), NameOf(receiver)));
+        SendSys(player, ApartText(player, receiver));
         return false;
     }
 
@@ -2620,7 +2707,52 @@ public:
             return true;
         if (sChallengeModes->canDealWith(player, auction->owner))
             return true;
-        SendSys(player, ApartText(sChallengeModes->hasRestrictingChallenge(player), NameOf(auction->owner)));
+        SendSys(player, ApartText(player, auction->owner));
+        return false;
+    }
+};
+
+// A new character's first question (ChallengeModes.FirstLoginChoice.Enable). mod-starter-guild puts it into a guild at its first login, so the guild's bank is closed to it too until it has answered. Everything else goes through canGroupTogether and canDealWith.
+class ChallengeModes_FirstLogin : public PlayerScript
+{
+public:
+    ChallengeModes_FirstLogin() : PlayerScript("ChallengeModes_FirstLogin", { PLAYERHOOK_ON_FIRST_LOGIN, PLAYERHOOK_ON_LOGIN }) {}
+
+    void OnPlayerFirstLogin(Player* player) override { Ask(player); }
+
+    void OnPlayerLogin(Player* player) override
+    {
+        if (sChallengeModes->isUndecided(player))
+            SendSys(player, CHOICE_WAITS);
+    }
+
+private:
+    static void Ask(Player* player)
+    {
+        if (!sChallengeModes->enabled() || !sChallengeModes->firstLoginChoice || !IsPlayerMadeCharacter(player) || !sChallengeModes->canTakeChallenges(player))
+            return;
+#ifdef TOFU_HAS_PLAYERBOTS
+        if (sPlayerbotAIConfig.IsInRandomAccountList(player->GetSession()->GetAccountId()))
+            return;
+#endif
+        player->UpdatePlayerSetting(CHOICE_SOURCE, 0, CHALLENGE_CHOICE_OPEN);
+        SendSys(player, CHOICE_WAITS); // the login hook runs before this one
+    }
+};
+
+class ChallengeModes_FirstLoginBank : public ServerScript
+{
+public:
+    ChallengeModes_FirstLoginBank() : ServerScript("ChallengeModes_FirstLoginBank", { SERVERHOOK_CAN_PACKET_RECEIVE }) {}
+
+    bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (packet.GetOpcode() != CMSG_GUILD_BANK_SWAP_ITEMS && packet.GetOpcode() != CMSG_GUILD_BANK_WITHDRAW_MONEY)
+            return true;
+        Player* player = session ? session->GetPlayer() : nullptr;
+        if (!player || session->GetSecurity() > SEC_PLAYER || !sChallengeModes->isUndecided(player))
+            return true;
+        SendSys(player, CHOICE_WAITS);
         return false;
     }
 };
@@ -2638,7 +2770,7 @@ public:
         Player* player = session ? session->GetPlayer() : nullptr;
         // The core asks the same hook about a letter that is sent and one that goes back. Going back is always allowed.
         ChallengeModes_Dealings::returningMail = player && opcode == CMSG_MAIL_RETURN_TO_SENDER ? player->GetGUID() : ObjectGuid::Empty;
-        if (!player || (opcode != CMSG_MAIL_TAKE_ITEM && opcode != CMSG_MAIL_TAKE_MONEY) || !sChallengeModes->enabled() || !sChallengeModes->mailRestriction || !sChallengeModes->hasRestrictingChallenge(player) || packet.size() < 12)
+        if (!player || (opcode != CMSG_MAIL_TAKE_ITEM && opcode != CMSG_MAIL_TAKE_MONEY) || !sChallengeModes->enabled() || !sChallengeModes->mailRestriction || (!sChallengeModes->hasRestrictingChallenge(player) && !sChallengeModes->isUndecided(player)) || packet.size() < 12)
             return true;
 
         WorldPacket copy(packet);
@@ -2649,7 +2781,7 @@ public:
         Mail const* mail = player->GetMail(mailId);
         if (!mail || MayTakeFrom(player, *mail))
             return true;
-        if (opcode == CMSG_MAIL_TAKE_ITEM && !mail->COD && packet.size() >= 16)
+        if (opcode == CMSG_MAIL_TAKE_ITEM && !mail->COD && packet.size() >= 16 && !sChallengeModes->isUndecided(player))
         {
             uint32 itemGuid = 0;
             copy >> itemGuid;
@@ -2657,7 +2789,7 @@ public:
                 if (info.item_guid == itemGuid && ChallengeModes_Dealings::MayShare(player, ObjectGuid::Create<HighGuid::Player>(mail->sender), info.item_template))
                     return true;
         }
-        SendSys(player, ApartText(true, NameOf(ObjectGuid::Create<HighGuid::Player>(mail->sender))) + " You can send the letter back.");
+        SendSys(player, sChallengeModes->isUndecided(player) ? CHOICE_WAITS : ApartText(player, ObjectGuid::Create<HighGuid::Player>(mail->sender)) + " You can send the letter back.");
         player->SendMailResult(mailId, opcode == CMSG_MAIL_TAKE_ITEM ? MAIL_ITEM_TAKEN : MAIL_MONEY_TAKEN, MAIL_ERR_INTERNAL_ERROR);
         return false;
     }
@@ -2703,4 +2835,6 @@ void AddSC_mod_challenge_modes()
     new ChallengeModes_ExiledGuard();
     new ChallengeModes_Dealings();
     new ChallengeModes_MailTake();
+    new ChallengeModes_FirstLogin();
+    new ChallengeModes_FirstLoginBank();
 }

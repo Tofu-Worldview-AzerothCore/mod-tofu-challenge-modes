@@ -99,8 +99,9 @@ public:
     bool fullRunEnabled = true; // ChallengeModes.FullRun.Enable: challenges on a character with Progression stay on past level 80 until the final raid is beaten
     bool blockDeathKnightSkip = true; // ChallengeModes.BlockDeathKnightSkip: challenge characters cannot use mod-skip-dk-starting-area's skip at the Lich King
     bool statusBuffEnabled = false; // ChallengeModes.StatusBuff.Enable
-    uint32 challengeGuildId = 0; // ChallengeModes.Guild.Id: guild that challenge characters are moved into (0 = off)
-    bool blockGuildLeave = false; // ChallengeModes.Guild.BlockLeave: non-GM challenge characters cannot /gquit that guild
+    uint32 challengeGuildId = 0; // ChallengeModes.Guild.Id: guild a character joins when it takes its first challenge (0 = off); always a challenge guild
+    bool guildRestriction = false; // ChallengeModes.Guild.Restriction: challenge guilds and other guilds do not mix (ChallengeModes_GuildRules)
+    std::unordered_set<uint32> openGuildIds; // StarterGuild.Alliance and .Horde (mod-starter-guild): never a challenge guild, whoever leads it, because every new character joins it
     uint32 itemQualityMax = ITEM_QUALITY_UNCOMMON;
     uint32 outlandItemLevel = 85; // ItemQualityLevel.Rare.OutlandItemLevel: blue gear from this item level on is Outland's
     uint32 northrendItemLevel = 135; // ItemQualityLevel.Rare.NorthrendItemLevel: blue gear from this item level on is Northrend's
@@ -178,9 +179,14 @@ public:
     static bool isOnGMIsland(uint32 mapId, float x, float y, float z);
     void enforceExile(Player* player) const; // every 5 seconds: moves a hearthstone bound on the island, and sends home whoever is there without leave
     void enforceEquipment(Player* player) const;
-    // Challenge guild (ChallengeModes.Guild.Id). canJoinChallengeGuild is false, with the reason, when the guild is missing or the character leads a guild that has other members.
+    // Whether a character's status makes the guild it leads a challenge guild: it is on a challenge other than Progression, or has finished one. The character may be offline.
+    bool leadsChallengeGuild(ObjectGuid character) const;
+    bool isChallengeGuild(Guild const* guild) const; // by its guild master, except the guild of ChallengeModes.Guild.Id (always) and the starter guild (never)
+    // Whether a character may join a guild of that kind: on a challenge only a challenge guild, never on one only another guild, and one that finished its challenges either. GMs may join any. The character may be offline.
+    bool canJoinGuildKind(ObjectGuid character, bool challengeGuild) const;
+    // The guild of ChallengeModes.Guild.Id. canJoinChallengeGuild is false, with the reason, when the guild is missing or the character leads another kind of guild that has other members.
     bool canJoinChallengeGuild(Player* player, std::string* reason = nullptr) const;
-    void moveToChallengeGuild(Player* player) const; // leaves the current guild (as /gquit does) and joins the challenge guild at its lowest rank
+    void moveToChallengeGuild(Player* player) const; // leaves a guild that is no challenge guild (as /gquit does) and joins the guild of ChallengeModes.Guild.Id at its lowest rank; a character in a challenge guild stays there
     void scheduleEquipmentCheck(Player* player) const;
     bool isCompleted(Player* player, ChallengeModeSettings setting) const;
     void markCompleted(Player* player, ChallengeModeSettings setting) const;

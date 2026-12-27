@@ -14,6 +14,7 @@
 #include "Group.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "PetitionMgr.h"
 #include "Mail.h"
 #include "ObjectAccessor.h"
 #include "MapMgr.h"
@@ -452,6 +453,33 @@ bool ChallengeModes::canDealWith(Player* player, ObjectGuid other) const
     return mine.restricted ? mine.held && theirs.finishedOne : theirs.held && mine.finishedOne;
 }
 
+bool ChallengeModes::leadsChallengeGuild(ObjectGuid character) const
+{
+    if (!enabled())
+        return false;
+    DealState const state = ReadDealState(character);
+    return state.restricted || state.finishedOne;
+}
+
+bool ChallengeModes::isChallengeGuild(Guild const* guild) const
+{
+    if (!guild || !enabled())
+        return false;
+    if (guild->GetId() == challengeGuildId)
+        return true;
+    return !openGuildIds.contains(guild->GetId()) && leadsChallengeGuild(guild->GetLeaderGUID());
+}
+
+bool ChallengeModes::canJoinGuildKind(ObjectGuid character, bool challengeGuild) const
+{
+    if (!enabled())
+        return true;
+    DealState const state = ReadDealState(character);
+    if (state.gm)
+        return true;
+    return challengeGuild ? state.restricted || state.finishedOne : !state.restricted;
+}
+
 bool ChallengeModes::rewardsPaid(Player* player, ChallengeModeSettings setting) const
 {
     return player && IsChallengeIndex(setting) && (player->GetPlayerSetting(SETTING_SOURCE, SETTING_REWARDS_PAID).value & (1u << setting)) != 0;
@@ -637,8 +665,9 @@ bool ChallengeModes::takeChallenge(Player* player, ChallengeModeSettings setting
             if (!group->isBGGroup() && !group->isBFGroup() && group->GetMembersCount() > 1)
                 return refuse("Leave your group before taking this challenge: challenge characters can only group with other challenge characters.");
 
-    // Hard modes move the character into the challenge guild; check first, so a refusal leaves the character unchanged
-    if (setting != SETTING_PROGRESSION && challengeGuildId && !canJoinChallengeGuild(player, reason))
+    // The first hard mode moves the character into the challenge guild; check first, so a refusal leaves the character unchanged. Whoever left that guild stays out when it takes another.
+    bool const joinsGuild = setting != SETTING_PROGRESSION && challengeGuildId && !hasRestrictingChallenge(player);
+    if (joinsGuild && !canJoinChallengeGuild(player, reason))
         return false;
 
     if (setting == SETTING_PROGRESSION)
@@ -656,7 +685,7 @@ bool ChallengeModes::takeChallenge(Player* player, ChallengeModeSettings setting
     setRewardsPaid(player, setting, false);
     LOG_INFO("module", "mod-challenge-modes: {} (guid {}) took {}.", player->GetName(), player->GetGUID().GetCounter(), getDisplayName(setting));
     SendSys(player, "Challenge enabled: " + getDisplayName(setting) + ".");
-    if (setting != SETTING_PROGRESSION)
+    if (joinsGuild)
         moveToChallengeGuild(player);
     // mod-individual-xp sets the rate itself at the next XP gain or login; this tells the player now
     std::string const until = fullRunEnabled ? "until level 80 (with Progression, until you beat the final raid)." : "until level 80.";
@@ -899,7 +928,7 @@ void ChallengeModes::enforceExile(Player* player) const
 // Moves every equipped item the player's challenges forbid into the bags, or into the mailbox when the bags are full. Mirrors Player::AutoUnequipOffhandIfNeed.
 bool ChallengeModes::canJoinChallengeGuild(Player* player, std::string* reason) const
 {
-    if (!challengeGuildId || !player || player->GetGuildId() == challengeGuildId)
+    if (!challengeGuildId || !player || isChallengeGuild(player->GetGuild()))
         return true;
     if (!sGuildMgr->GetGuildById(challengeGuildId))
     {
@@ -912,7 +941,7 @@ bool ChallengeModes::canJoinChallengeGuild(Player* player, std::string* reason) 
         if (current->GetLeaderGUID() == player->GetGUID() && current->GetMemberCount() > 1)
         {
             if (reason)
-                *reason = "You lead <" + current->GetName() + ">. Challenge characters must join the challenge guild, so pass leadership on (/gleader <name>) before taking this challenge.";
+                *reason = "You lead <" + current->GetName() + ">, and challenge characters cannot be in a guild with others. Pass leadership on (/gleader <name>) before taking this challenge.";
             return false;
         }
     }
@@ -921,7 +950,7 @@ bool ChallengeModes::canJoinChallengeGuild(Player* player, std::string* reason) 
 
 void ChallengeModes::moveToChallengeGuild(Player* player) const
 {
-    if (!challengeGuildId || !player || !player->GetSession() || player->GetGuildId() == challengeGuildId)
+    if (!challengeGuildId || !player || !player->GetSession() || isChallengeGuild(player->GetGuild()))
         return;
     Guild* target = sGuildMgr->GetGuildById(challengeGuildId);
     if (!target)
@@ -948,7 +977,7 @@ void ChallengeModes::moveToChallengeGuild(Player* player) const
     if (target->AddMember(player->GetGUID()))
     {
         LOG_INFO("module", "mod-challenge-modes: {} joined guild {} <{}> for a challenge.", player->GetName(), challengeGuildId, target->GetName());
-        SendSys(player, "You have joined <" + target->GetName() + "> for your challenge. You stay in it until your challenges are complete.");
+        SendSys(player, "You have joined <" + target->GetName() + "> for your challenge. You may leave it, but while your challenge runs you can only join guilds led by challenge characters.");
     }
     else
         LOG_ERROR("module", "mod-challenge-modes: adding {} to guild {} failed.", player->GetName(), challengeGuildId);
@@ -1558,7 +1587,11 @@ private:
         sChallengeModes->statusBuffEnabled = sConfigMgr->GetOption<bool>("ChallengeModes.StatusBuff.Enable", false);
         sChallengeModes->blockDeathKnightSkip = sConfigMgr->GetOption<bool>("ChallengeModes.BlockDeathKnightSkip", true);
         sChallengeModes->challengeGuildId = sConfigMgr->GetOption<uint32>("ChallengeModes.Guild.Id", 0);
-        sChallengeModes->blockGuildLeave = sConfigMgr->GetOption<bool>("ChallengeModes.Guild.BlockLeave", false);
+        sChallengeModes->guildRestriction = sConfigMgr->GetOption<bool>("ChallengeModes.Guild.Restriction", false);
+        sChallengeModes->openGuildIds.clear();
+        for (char const* key : { "StarterGuild.Alliance", "StarterGuild.Horde" }) // mod-starter-guild's own keys
+            if (uint32 const guildId = sConfigMgr->GetOption<uint32>(key, 0, false))
+                sChallengeModes->openGuildIds.insert(guildId);
         sChallengeModes->itemQualityMax = sConfigMgr->GetOption<uint32>("ItemQualityLevel.MaxQuality", ITEM_QUALITY_UNCOMMON);
         sChallengeModes->outlandItemLevel = sConfigMgr->GetOption<uint32>("ItemQualityLevel.Rare.OutlandItemLevel", 85);
         sChallengeModes->northrendItemLevel = sConfigMgr->GetOption<uint32>("ItemQualityLevel.Rare.NorthrendItemLevel", 135);
@@ -1968,9 +2001,6 @@ public:
         // Runs after every login hook, so mod-individual-progression has applied the character's Progression by then, and after the client has loaded, so that it hears of the achievement.
         if (sChallengeModes->hasRestrictingChallenge(player) || player->GetPlayerSetting(SETTING_SOURCE, SETTING_FULL_RUN_CREDIT).value == FULL_RUN_CREDIT_OWED)
             sChallengeModes->scheduleFullRunCheck(player, false, 2s);
-        // Challenge characters that took their challenge before the guild rule (or were removed from the guild) are moved at login. GM accounts are not, so a GM can leave for good.
-        if (sChallengeModes->challengeGuildId && player->GetSession() && player->GetSession()->GetSecurity() == SEC_PLAYER && IsPlayerMadeCharacter(player) && sChallengeModes->hasRestrictingChallenge(player) && player->GetGuildId() != sChallengeModes->challengeGuildId)
-            sChallengeModes->moveToChallengeGuild(player);
         if (sChallengeModes->enforceEquipmentEnabled && (sChallengeModes->challengeEnabledForPlayer(SETTING_SELF_CRAFTED, player) || sChallengeModes->challengeEnabledForPlayer(SETTING_ITEM_QUALITY_LEVEL, player)))
             sChallengeModes->scheduleEquipmentCheck(player);
     }
@@ -2227,24 +2257,135 @@ private:
 };
 
 // Add all scripts in one
-// /gquit (CMSG_GUILD_LEAVE) is dropped for non-GM challenge characters in the challenge guild. Runs in WorldSession::Update, the same thread as the handler.
-class ChallengeModes_GuildLeaveBlock : public ServerScript
+// Challenge guilds and other guilds do not mix (ChallengeModes.Guild.Restriction). A guild is one or the other by its guild master (isChallengeGuild), so every way a player has to put a character into a guild, or to change its master, is checked here: invites, charters, and /gleader. GM commands and scripts are not. Runs in WorldSession::Update, the same thread as the handlers.
+class ChallengeModes_GuildRules : public ServerScript
 {
 public:
-    ChallengeModes_GuildLeaveBlock() : ServerScript("ChallengeModes_GuildLeaveBlock", { SERVERHOOK_CAN_PACKET_RECEIVE }) {}
+    ChallengeModes_GuildRules() : ServerScript("ChallengeModes_GuildRules", { SERVERHOOK_CAN_PACKET_RECEIVE }) {}
 
     bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
     {
-        if (packet.GetOpcode() != CMSG_GUILD_LEAVE)
+        uint16 const opcode = packet.GetOpcode();
+        if (opcode != CMSG_GUILD_INVITE && opcode != CMSG_GUILD_ACCEPT && opcode != CMSG_GUILD_LEADER && opcode != CMSG_PETITION_SIGN && opcode != CMSG_TURN_IN_PETITION)
             return true;
-        if (!session || !sChallengeModes->enabled() || !sChallengeModes->blockGuildLeave || !sChallengeModes->challengeGuildId)
-            return true;
-        if (session->GetSecurity() > SEC_PLAYER)
+        if (!sChallengeModes->enabled() || !sChallengeModes->guildRestriction || !session)
             return true;
         Player* player = session->GetPlayer();
-        if (!player || player->GetGuildId() != sChallengeModes->challengeGuildId || !sChallengeModes->hasRestrictingChallenge(player))
+        if (!player)
             return true;
-        SendSys(player, "Challenge characters stay in this guild until their challenges are complete.");
+        WorldPacket copy(packet);
+        switch (opcode)
+        {
+            case CMSG_GUILD_INVITE:
+                return MayInvite(player, copy);
+            case CMSG_GUILD_ACCEPT:
+                return MayAccept(player);
+            case CMSG_GUILD_LEADER:
+                return MayPassLeadership(player, copy);
+            case CMSG_PETITION_SIGN:
+                return MaySign(player, copy);
+            default:
+                return MayTurnIn(player, copy);
+        }
+    }
+
+private:
+    static std::string ReadName(WorldPacket& packet)
+    {
+        std::string name;
+        if (packet.size() > 0)
+            packet >> name;
+        return normalizePlayerName(name) ? name : std::string();
+    }
+
+    static bool MayInvite(Player* player, WorldPacket& packet)
+    {
+        Guild* guild = player->GetGuild();
+        std::string const name = ReadName(packet);
+        Player* invited = guild && !name.empty() ? ObjectAccessor::FindPlayerByName(name, false) : nullptr;
+        if (!invited)
+            return true;
+        bool const challenge = sChallengeModes->isChallengeGuild(guild);
+        if (sChallengeModes->canJoinGuildKind(invited->GetGUID(), challenge))
+            return true;
+        SendSys(player, challenge ? "Your guild is a challenge guild, and " + name + " is no challenge character." : name + " is on a challenge and can only join a guild whose guild master is on a challenge or has finished one.");
+        return false;
+    }
+
+    static bool MayAccept(Player* player)
+    {
+        Guild* guild = sGuildMgr->GetGuildById(player->GetGuildIdInvited());
+        if (!guild)
+            return true;
+        bool const challenge = sChallengeModes->isChallengeGuild(guild);
+        if (sChallengeModes->canJoinGuildKind(player->GetGUID(), challenge))
+            return true;
+        SendSys(player, challenge ? "<" + guild->GetName() + "> is a challenge guild. Only challenge characters can join it." : "While your challenge runs you can only join a guild whose guild master is on a challenge or has finished one.");
+        player->SetGuildIdInvited(0);
+        return false;
+    }
+
+    static bool MayPassLeadership(Player* player, WorldPacket& packet)
+    {
+        Guild* guild = player->GetGuild();
+        std::string const name = ReadName(packet);
+        ObjectGuid const target = name.empty() ? ObjectGuid::Empty : sCharacterCache->GetCharacterGuidByName(name);
+        if (!guild || !target || guild->GetLeaderGUID() != player->GetGUID() || player->GetSession()->GetSecurity() > SEC_PLAYER)
+            return true;
+        // The kind of these guilds does not depend on who leads them.
+        if (guild->GetId() == sChallengeModes->challengeGuildId || sChallengeModes->openGuildIds.contains(guild->GetId()))
+            return true;
+        bool const challenge = sChallengeModes->isChallengeGuild(guild);
+        if (challenge == sChallengeModes->leadsChallengeGuild(target))
+            return true;
+        SendSys(player, challenge ? "Your guild is a challenge guild, and " + name + " is no challenge character, so " + name + " cannot lead it." : name + " has finished a challenge, which would turn your guild into a challenge guild. Pick another guild master.");
+        return false;
+    }
+
+    static Petition const* GuildCharter(WorldPacket& packet)
+    {
+        ObjectGuid charter;
+        if (packet.size() < 8)
+            return nullptr;
+        packet >> charter;
+        Petition const* petition = sPetitionMgr->GetPetition(charter);
+        return petition && petition->petitionType == GUILD_CHARTER_TYPE ? petition : nullptr;
+    }
+
+    static bool MaySign(Player* player, WorldPacket& packet)
+    {
+        Petition const* petition = GuildCharter(packet);
+        if (!petition || petition->ownerGuid == player->GetGUID())
+            return true;
+        bool const challenge = sChallengeModes->leadsChallengeGuild(petition->ownerGuid);
+        if (sChallengeModes->canJoinGuildKind(player->GetGUID(), challenge))
+            return true;
+        std::string const text = challenge ? "This charter is for a challenge guild. Only challenge characters can sign it." : "While your challenge runs you can only sign the charter of a character that is on a challenge or has finished one.";
+        SendSys(player, text);
+        if (Player* owner = ObjectAccessor::FindPlayer(petition->ownerGuid))
+            SendSys(owner, player->GetName() + (challenge ? " is no challenge character and cannot sign your charter." : " is on a challenge and cannot sign your charter."));
+        return false;
+    }
+
+    // A challenge taken or finished after the signatures, and bots, which sign without a packet, are caught here.
+    static bool MayTurnIn(Player* player, WorldPacket& packet)
+    {
+        Petition const* petition = GuildCharter(packet);
+        Signatures const* signatures = petition && petition->ownerGuid == player->GetGUID() ? sPetitionMgr->GetSignature(petition->petitionGuid) : nullptr;
+        if (!signatures)
+            return true;
+        bool const challenge = sChallengeModes->leadsChallengeGuild(player->GetGUID());
+        std::string names;
+        for (auto const& [signer, account] : signatures->signatureMap)
+        {
+            std::string name;
+            if (sChallengeModes->canJoinGuildKind(signer, challenge) || !sCharacterCache->GetCharacterNameByGuid(signer, name))
+                continue;
+            names += (names.empty() ? "" : ", ") + name;
+        }
+        if (names.empty())
+            return true;
+        SendSys(player, (challenge ? "Yours would be a challenge guild, and these signers are no challenge characters: " : "These signers are on a challenge and cannot join your guild: ") + names + ". Collect signatures on a new charter.");
         return false;
     }
 };
@@ -2444,7 +2585,7 @@ void AddSC_mod_challenge_modes()
     new ChallengeModes_GroupScript();
     new ChallengeModes_SpellScript();
     new ChallengeModes_DkSkipBlock();
-    new ChallengeModes_GuildLeaveBlock();
+    new ChallengeModes_GuildRules();
     new ChallengeModes_NormalFlights();
     new ChallengeModes_SummonMark();
     new ChallengeModes_ExiledGuard();

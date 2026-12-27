@@ -1,5 +1,5 @@
 /*
- * Tofu Worldview: the fallen state of a dead Hardcore character (debuff 900083 Oathfallen).
+ * The fallen state of a dead Hardcore character (debuff 900083 Oathfallen).
  *
  * A Hardcore death sets HARDCORE_DEAD. The character then stays playable, but only as a prisoner of GM Island: 1 health, no power, no way to fight, cast, deal with players, or use anything, and no way off the island. It can walk around and talk. Only a GM ends it, with .hardcore pardon.
  *

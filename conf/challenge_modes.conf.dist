@@ -5,7 +5,7 @@
 [worldserver]
 
 ########################################
-# Challenge Mods Config (Tofu Worldview fork)
+# Challenge Mods Config
 ########################################
 #    ChallengeModes.Enable
 #        Description: Enable challenge modes.
@@ -92,7 +92,7 @@ ChallengeModes.EnforceEquipment = 1
 ChallengeModes.BlockDeathKnightSkip = 1
 
 #    ChallengeModes.Guild.Id
-#        Description: Guild ID that a character joins when it takes its first challenge other than Progression (on Tofu Worldview: 23, Tofu Challengers). It leaves its current guild first, as with /gquit (a guild of one is disbanded), and joins at the guild's lowest rank. A character that is already in a challenge guild (Guild.Restriction, below) stays there.
+#        Description: Guild ID that a character joins when it takes its first challenge other than Progression. It leaves its current guild first, as with /gquit (a guild of one is disbanded), and joins at the guild's lowest rank. A character that is already in a challenge guild (Guild.Restriction, below) stays there.
 #            The challenge is refused when this guild does not exist, or when the character leads another kind of guild that has other members (pass leadership on first).
 #            Characters may leave the guild at any time, and nothing moves them back.
 #        Default:     0 - Disabled (no guild move)
@@ -165,7 +165,7 @@ ChallengeModes.Master.RewardMail.Body = "Champion,\n\nHardcore, Self-Made, Threa
 #        QuestXpOnly - "Wayfarer" in game. Only quests (the Dungeon Finder's reward quest included) and exploration give XP; kills (the pet keeps its kill XP) and battlegrounds give none. Exploration is multiplied by QuestXpOnly.ExploreXPMultiplier. Flight masters never fly the character instantly (InstantFlightPaths). mod-pocket-portal leaves it only the Guild Hub, and mod-tofubots-adjustments summons such a bot only from close by. The personal .xp rate is not touched. QuestXpOnly.XPMultiplier is an extra factor on quest XP (1 = none).
 #        Exiled - No entry to GM Island: hearthstones, portals, summons by players, mod-pocket-portal, and mod-tofu-innkeeper are refused, and a character that gets there on foot or in the air is sent home. GM commands and the server's own teleports go through.
 #        Progression - Turns on mod-individual-progression for the character. Never ends at a level (DisableLevel 0); it ends when the final raid tier is cleared.
-#        Retired on Tofu Worldview (Enable = 0, kept so existing settings still load):
+#        Retired (Enable = 0, kept so existing settings still load):
 #        SemiHardcore - Players who die lose all worn equipment and carried gold.
 #        SlowXpGain - Players receive 0.5x the normal amount of XP.
 #        VerySlowXpGain - Players receive 0.25x the normal amount of XP.
@@ -233,7 +233,7 @@ Hardcore.RewardMail.Body = "Champion,\n\nWord has reached the Violet Citadel tha
 
 Hardcore.BlockedSpells = "19752"
 
-#    Hardcore.FlightWarning (Tofu Worldview)
+#    Hardcore.FlightWarning
 #        Flying in Eastern Kingdoms and Kalimdor (mod-fly-in-old-world): a few spots, mostly around dungeon entrances, report an area that does not allow flying, and the core dismounts a flyer in mid-air when it crosses into one. These keys warn Hardcore characters before that happens and can catch them with Dalaran's parachute (spell 45472).
 #
 #    Hardcore.FlightWarning.Enable

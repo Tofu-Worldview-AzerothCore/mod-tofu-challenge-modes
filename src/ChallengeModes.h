@@ -22,20 +22,20 @@
 enum ChallengeModeSettings
 {
     SETTING_HARDCORE           = 0,
-    SETTING_SEMI_HARDCORE      = 1, // retired on Tofu Worldview (SemiHardcore.Enable = 0)
+    SETTING_SEMI_HARDCORE      = 1, // retired (SemiHardcore.Enable = 0)
     SETTING_SELF_CRAFTED       = 2, // shown in game as "Self-Made"
     SETTING_ITEM_QUALITY_LEVEL = 3, // shown in game as "Threadbare"
-    SETTING_SLOW_XP_GAIN       = 4, // retired on Tofu Worldview
-    SETTING_VERY_SLOW_XP_GAIN  = 5, // retired on Tofu Worldview
+    SETTING_SLOW_XP_GAIN       = 4, // retired
+    SETTING_VERY_SLOW_XP_GAIN  = 5, // retired
     SETTING_QUEST_XP_ONLY      = 6, // shown in game as "Wayfarer"
-    SETTING_IRON_MAN           = 7, // retired on Tofu Worldview
+    SETTING_IRON_MAN           = 7, // retired
     HARDCORE_DEAD              = 8, // state flag, not a challenge: died on Hardcore (ChallengeModes::isFallen)
-    SETTING_ONE_RATE           = 9, // Tofu Worldview: shown in game as "The Long Road"
-    SETTING_PROGRESSION        = 10, // Tofu Worldview: read by mod-individual-progression (IndividualProgression.Tofu.ModeSettingIndex)
+    SETTING_ONE_RATE           = 9, // shown in game as "The Long Road"
+    SETTING_PROGRESSION        = 10, // read by mod-individual-progression (IndividualProgression.Tofu.ModeSettingIndex)
     SETTING_COMPLETED          = 11, // state flag: bitmask (1 << challenge index) of challenges finished at their DisableLevel, or, with Progression, when the final raid was beaten
     SETTING_REWARDS_PAID       = 12, // state flag: bitmask (1 << challenge index) of challenges that are still on after paying their last level's rewards (one held past level 80 by Progression, Progression itself)
     SETTING_FULL_RUN_CREDIT    = 13, // state flag: 0 none, 1 the achievement for a finished full run is owed (GM mode blocked it, retried at login), 2 given
-    SETTING_EXILED             = 14  // Tofu Worldview: no way onto GM Island
+    SETTING_EXILED             = 14  // no way onto GM Island
 };
 
 // The status buffs: permanent auras that say what a character is on and what it finished. They are independent, so a character can have several. Rows in spell_dbc and the client's Spell.dbc; mod-forever-journal's addon writes the list into the tooltips of CHALLENGE_BUFF_ACTIVE and CHALLENGE_BUFF_SOME, the others say everything in their own text.
@@ -132,7 +132,7 @@ public:
     [[nodiscard]] ChallengeDefinition const* getDefinition(ChallengeModeSettings setting) const;
     [[nodiscard]] std::string const& getDisplayName(ChallengeModeSettings setting) const;
 
-    // Tofu Worldview rules shared by several scripts
+    // Rules shared by several scripts
     bool hasRestrictingChallenge(Player* player) const; // any active challenge other than Progression
     // Any challenge together with Progression (really applied): it does not end at its DisableLevel but when Progression is finished, with the final raid.
     bool isHeldByProgression(Player* player) const;

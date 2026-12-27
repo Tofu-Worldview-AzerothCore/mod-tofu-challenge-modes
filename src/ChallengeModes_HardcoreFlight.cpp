@@ -1,5 +1,5 @@
 /*
- * Tofu Worldview: Hardcore flight warning and safety net for flying in Eastern Kingdoms and Kalimdor.
+ * Hardcore flight warning and safety net for flying in Eastern Kingdoms and Kalimdor.
  *
  * Why it is needed: on every area change the core re-checks every aura's location (Player::UpdateArea -> UpdateAreaDependentAuras -> SpellInfo::CheckLocation) and removes flying mounts and flight forms when the new area's AreaTable record lacks AREA_FLAG_OUTLAND (0x400). mod-fly-in-old-world flags only records of continents 0 and 1, so the few spots on those continents that report another map's area ID (dungeon entrance buildings and similar) dismount a flyer in mid-air.
  *

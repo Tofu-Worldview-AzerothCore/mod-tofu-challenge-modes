@@ -86,12 +86,30 @@ namespace
     constexpr uint32 FULL_RUN_CREDIT_OWED = 1;
     constexpr uint32 FULL_RUN_CREDIT_GIVEN = 2;
 
-    std::string NoGroupMessage()
+    // What both sides of a refused group, trade, letter, auction, or guild are told.
+    constexpr char const* DEALINGS_RULE = "Challenge Characters can only group, trade, mail, use auctions, and share a guild with other Challenge Characters (a character that has at least one Challenge enabled, or has finished one).";
+
+    // Why the reader and the other character, exactly one of them on a challenge, are kept apart.
+    std::string ApartText(bool readerRestricted, std::string const& other)
     {
-        std::string text = "Characters on a challenge (other than Progression) can only group with other challenge characters.";
-        if (sChallengeModes->fullRunEnabled)
-            text += " With Progression, from level 80, they can also group with characters that have finished a challenge.";
-        return text + " You cannot fill your group with random bots while on a challenge: make alts on the same challenges, log them in, and party with them instead.";
+        return other + (readerRestricted ? " is not a Challenge Character, while you are one. " : " is a Challenge Character, while you are not one. ") + DEALINGS_RULE;
+    }
+
+    std::string ApartText(Player* reader, Player* other)
+    {
+        bool const readerRestricted = sChallengeModes->hasRestrictingChallenge(reader);
+        std::string text = ApartText(readerRestricted, other->GetName());
+#ifdef TOFU_HAS_PLAYERBOTS
+        if (readerRestricted && sPlayerbotAIConfig.IsInRandomAccountList(other->GetSession()->GetAccountId()))
+            text += " You cannot fill your group with random bots: make alts on the same challenges, log them in, and party with them instead.";
+#endif
+        return text;
+    }
+
+    std::string NameOf(ObjectGuid guid)
+    {
+        std::string name;
+        return sCharacterCache->GetCharacterNameByGuid(guid, name) ? name : "That character";
     }
 
     void SendSys(Player* player, std::string const& text)
@@ -379,9 +397,9 @@ bool ChallengeModes::canGroupTogether(Player* first, Player* second) const
     bool const firstRestricted = hasRestrictingChallenge(first);
     if (firstRestricted == hasRestrictingChallenge(second))
         return true;
-    Player* restricted = firstRestricted ? first : second;
+    // Whoever finished a challenge stays a challenge character, and may deal with both sides.
     Player* other = firstRestricted ? second : first;
-    return restricted->GetLevel() >= FULL_RUN_LEVEL && isHeldByProgression(restricted) && other->GetPlayerSetting(SETTING_SOURCE, SETTING_COMPLETED).value != 0;
+    return other->GetPlayerSetting(SETTING_SOURCE, SETTING_COMPLETED).value != 0;
 }
 
 namespace
@@ -390,7 +408,6 @@ namespace
     struct DealState
     {
         bool restricted = false;
-        bool held = false; // by Progression, at level 80 or higher
         bool finishedOne = false;
         bool gm = false;
     };
@@ -399,7 +416,6 @@ namespace
     {
         DealState state;
         state.restricted = sChallengeModes->hasRestrictingChallenge(player);
-        state.held = state.restricted && player->GetLevel() >= FULL_RUN_LEVEL && sChallengeModes->isHeldByProgression(player);
         state.finishedOne = player->GetPlayerSetting(SETTING_SOURCE, SETTING_COMPLETED).value != 0;
         state.gm = player->GetSession() && player->GetSession()->GetSecurity() > SEC_PLAYER;
         return state;
@@ -431,8 +447,6 @@ namespace
         for (ChallengeModeSettings setting : ALL_CHALLENGES)
             if (setting != SETTING_PROGRESSION && sChallengeModes->challengeEnabled(setting) && value(SETTING_SOURCE, setting))
                 state.restricted = true;
-        uint8 const level = sCharacterCache->GetCharacterLevelByGuid(guid);
-        state.held = state.restricted && level >= FULL_RUN_LEVEL && sChallengeModes->fullRunEnabled && sChallengeModes->challengeEnabled(SETTING_PROGRESSION) && value(SETTING_SOURCE, SETTING_PROGRESSION) && value(PROGRESSION_INIT_SOURCE, 0);
         state.finishedOne = value(SETTING_SOURCE, SETTING_COMPLETED) != 0;
         uint32 const account = sCharacterCache->GetCharacterAccountIdByGuid(guid);
         state.gm = account && AccountMgr::GetSecurity(account) > SEC_PLAYER;
@@ -450,8 +464,8 @@ bool ChallengeModes::canDealWith(Player* player, ObjectGuid other) const
     DealState const theirs = ReadDealState(other);
     if (theirs.gm || mine.restricted == theirs.restricted)
         return true;
-    // Exactly one of them is restricted.
-    return mine.restricted ? mine.held && theirs.finishedOne : theirs.held && mine.finishedOne;
+    // Exactly one of them is restricted; the other may have finished a challenge.
+    return mine.restricted ? theirs.finishedOne : mine.finishedOne;
 }
 
 bool ChallengeModes::leadsChallengeGuild(ObjectGuid character) const
@@ -592,7 +606,7 @@ void ChallengeModes::scheduleFullRunCheck(Player* player, bool reachedLevel, Mil
             return;
         sChallengeModes->settleFullRun(target);
         if (reachedLevel && target->GetLevel() >= FULL_RUN_LEVEL && sChallengeModes->isHeldByProgression(target))
-            SendSys(target, "You are level 80. Your level 80 rewards are yours, but your challenges stay on until you finish Progression by beating the final raid (Halion)." + std::string(sChallengeModes->challengeEnabledForPlayer(SETTING_HARDCORE, target) ? " A Hardcore death still ends this character." : "") + " You can now also group with characters that have finished a challenge.");
+            SendSys(target, "You are level 80. Your level 80 rewards are yours, but your challenges stay on until you finish Progression by beating the final raid (Halion)." + std::string(sChallengeModes->challengeEnabledForPlayer(SETTING_HARDCORE, target) ? " A Hardcore death still ends this character." : ""));
     }, delay);
 }
 
@@ -1180,13 +1194,12 @@ std::string ChallengeModes::describeGroupRule(ChallengeModeSettings setting) con
     if (setting == SETTING_PROGRESSION)
         return "";
     std::string text = "While it is active you can only group ";
-    text += tradeRestriction ? "and trade with other challenge characters." : "with other challenge characters.";
+    text += tradeRestriction ? "and trade with other challenge characters" : "with other challenge characters";
+    text += ": those on a challenge, and those that have finished one.";
     if (mailRestriction)
         text += " Items and gold in your mail must come from them, a GM, or the server.";
     if (auctionRestriction)
         text += " At the auction house you can only buy from them and the auction bot, and only they can buy from you.";
-    if (fullRunEnabled)
-        text += " With Progression, from level 80, characters that have finished a challenge count too.";
     if (guildRestriction)
         text += " It moves you into the challenge guild. You may leave it, but you can only join guilds led by a character that is on a challenge or has finished one.";
     return text;
@@ -2111,7 +2124,7 @@ public:
             return true; // the core reports the missing player itself
         if (sChallengeModes->canGroupTogether(player, invitee))
             return true;
-        SendSys(player, NoGroupMessage());
+        SendSys(player, ApartText(player, invitee));
         return false;
     }
 
@@ -2126,7 +2139,7 @@ public:
                 continue;
             if (!sChallengeModes->canGroupTogether(player, member))
             {
-                SendSys(player, NoGroupMessage());
+                SendSys(player, ApartText(player, member));
                 return false;
             }
         }
@@ -2170,7 +2183,7 @@ public:
         Player* added = ObjectAccessor::FindConnectedPlayer(guid);
         if (!added)
             return;
-        bool mismatch = false;
+        ObjectGuid mismatch;
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->GetSource();
@@ -2178,7 +2191,7 @@ public:
                 continue;
             if (!sChallengeModes->canGroupTogether(added, member))
             {
-                mismatch = true;
+                mismatch = member->GetGUID();
                 break;
             }
         }
@@ -2187,7 +2200,7 @@ public:
 
         // Removing a member from inside AddMember is unsafe, so it happens on the next update of the added player.
         ObjectGuid const leaderGuid = group->GetLeaderGUID();
-        added->m_Events.AddEventAtOffset([guid, leaderGuid]()
+        added->m_Events.AddEventAtOffset([guid, leaderGuid, mismatch]()
         {
             Player* target = ObjectAccessor::FindConnectedPlayer(guid);
             if (!target)
@@ -2196,10 +2209,11 @@ public:
             if (!current || current->isBGGroup() || current->isBFGroup())
                 return;
             current->RemoveMember(guid, GROUP_REMOVEMETHOD_DEFAULT);
-            SendSys(target, NoGroupMessage());
+            Player* member = ObjectAccessor::FindConnectedPlayer(mismatch);
+            SendSys(target, member ? ApartText(target, member) : DEALINGS_RULE);
             if (leaderGuid != guid)
                 if (Player* leader = ObjectAccessor::FindConnectedPlayer(leaderGuid))
-                    SendSys(leader, target->GetName() + " was removed from your group. " + NoGroupMessage());
+                    SendSys(leader, target->GetName() + " was removed from your group. " + (sChallengeModes->canGroupTogether(leader, target) ? DEALINGS_RULE : ApartText(leader, target)));
         }, 100ms);
     }
 };
@@ -2388,6 +2402,8 @@ public:
     }
 
 private:
+    static constexpr char const* GUILD_RULE = "Challenge Characters (at least one Challenge enabled) can only join a guild led by a Challenge Character or by one that has finished a Challenge, and only Challenge Characters, finished ones included, can join it.";
+
     static std::string ReadName(WorldPacket& packet)
     {
         std::string name;
@@ -2406,7 +2422,7 @@ private:
         bool const challenge = sChallengeModes->isChallengeGuild(guild);
         if (sChallengeModes->canJoinGuildKind(invited->GetGUID(), challenge))
             return true;
-        SendSys(player, challenge ? "Your guild is a challenge guild, and " + name + " is no challenge character." : name + " is on a challenge and can only join a guild whose guild master is on a challenge or has finished one.");
+        SendSys(player, (challenge ? name + " is not a Challenge Character, and yours is a challenge guild. " : name + " is a Challenge Character, and yours is not a challenge guild. ") + GUILD_RULE);
         return false;
     }
 
@@ -2418,7 +2434,7 @@ private:
         bool const challenge = sChallengeModes->isChallengeGuild(guild);
         if (sChallengeModes->canJoinGuildKind(player->GetGUID(), challenge))
             return true;
-        SendSys(player, challenge ? "<" + guild->GetName() + "> is a challenge guild. Only challenge characters can join it." : "While your challenge runs you can only join a guild whose guild master is on a challenge or has finished one.");
+        SendSys(player, "<" + guild->GetName() + (challenge ? "> is a challenge guild, while you are not a Challenge Character. " : "> is not a challenge guild, while you are a Challenge Character. ") + GUILD_RULE);
         player->SetGuildIdInvited(0);
         return false;
     }
@@ -2458,10 +2474,9 @@ private:
         bool const challenge = sChallengeModes->leadsChallengeGuild(petition->ownerGuid);
         if (sChallengeModes->canJoinGuildKind(player->GetGUID(), challenge))
             return true;
-        std::string const text = challenge ? "This charter is for a challenge guild. Only challenge characters can sign it." : "While your challenge runs you can only sign the charter of a character that is on a challenge or has finished one.";
-        SendSys(player, text);
+        SendSys(player, NameOf(petition->ownerGuid) + (challenge ? " is a Challenge Character, while you are not one. " : " is not a Challenge Character, while you are one. ") + GUILD_RULE);
         if (Player* owner = ObjectAccessor::FindPlayer(petition->ownerGuid))
-            SendSys(owner, player->GetName() + (challenge ? " is no challenge character and cannot sign your charter." : " is on a challenge and cannot sign your charter."));
+            SendSys(owner, player->GetName() + (challenge ? " is not a Challenge Character, while you are one, and cannot sign your charter. " : " is a Challenge Character, while you are not one, and cannot sign your charter. ") + GUILD_RULE);
         return false;
     }
 
@@ -2483,7 +2498,7 @@ private:
         }
         if (names.empty())
             return true;
-        SendSys(player, (challenge ? "Yours would be a challenge guild, and these signers are no challenge characters: " : "These signers are on a challenge and cannot join your guild: ") + names + ". Collect signatures on a new charter.");
+        SendSys(player, (challenge ? "You are a Challenge Character, while these signers are not: " : "You are not a Challenge Character, while these signers are: ") + names + ". " + GUILD_RULE + " Collect signatures on a new charter.");
         return false;
     }
 };
@@ -2573,8 +2588,7 @@ public:
 #endif
         if (sChallengeModes->canDealWith(player, target->GetGUID()))
             return true;
-        std::string const text = "Challenge characters can only trade with other challenge characters.";
-        SendSys(player, text);
+        SendSys(player, ApartText(player, target));
         return false;
     }
 
@@ -2596,7 +2610,7 @@ public:
         // A challenge character may give things away, but not sell them by mail.
         if (sChallengeModes->hasRestrictingChallenge(player) && !cod)
             return true;
-        SendSys(player, sChallengeModes->hasRestrictingChallenge(player) ? "Challenge characters can send cash on delivery only to other challenge characters." : "That character is on a challenge and can only get items and gold from other challenge characters.");
+        SendSys(player, ApartText(sChallengeModes->hasRestrictingChallenge(player), NameOf(receiver)));
         return false;
     }
 
@@ -2606,7 +2620,7 @@ public:
             return true;
         if (sChallengeModes->canDealWith(player, auction->owner))
             return true;
-        SendSys(player, sChallengeModes->hasRestrictingChallenge(player) ? "Challenge characters can only buy from other challenge characters and the auction bot." : "That auction belongs to a challenge character. Only challenge characters can buy it.");
+        SendSys(player, ApartText(sChallengeModes->hasRestrictingChallenge(player), NameOf(auction->owner)));
         return false;
     }
 };
@@ -2643,7 +2657,7 @@ public:
                 if (info.item_guid == itemGuid && ChallengeModes_Dealings::MayShare(player, ObjectGuid::Create<HighGuid::Player>(mail->sender), info.item_template))
                     return true;
         }
-        SendSys(player, "This letter is not from a challenge character, so you cannot take anything out of it while your challenge runs. You can send it back.");
+        SendSys(player, ApartText(true, NameOf(ObjectGuid::Create<HighGuid::Player>(mail->sender))) + " You can send the letter back.");
         player->SendMailResult(mailId, opcode == CMSG_MAIL_TAKE_ITEM ? MAIL_ITEM_TAKEN : MAIL_MONEY_TAKEN, MAIL_ERR_INTERNAL_ERROR);
         return false;
     }

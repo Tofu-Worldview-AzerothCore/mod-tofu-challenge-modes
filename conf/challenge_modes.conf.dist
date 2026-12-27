@@ -20,7 +20,7 @@ ChallengeModes.Enable = 1
 #    ChallengeModes.GroupRestriction
 #        Description: Characters with at least one active challenge other than Progression can only group with other such characters.
 #            Applies to invites, invite accepts, and every other way a character joins a group (playerbots commands, random bot invites).
-#            A character held by Progression (ChallengeModes.FullRun.Enable) at level 80 can also group with characters that have finished at least one challenge.
+#            A character that has finished at least one challenge, and is on none now, can group with both sides.
 #            Battleground and Wintergrasp groups are exempt. The Dungeon Finder is only open to them as a full party of five.
 #        Default:     1 - Enabled
 #                     0 - Disabled
@@ -29,7 +29,7 @@ ChallengeModes.Enable = 1
 ChallengeModes.GroupRestriction = 1
 
 #    ChallengeModes.TradeRestriction
-#        Description: Characters with at least one active challenge other than Progression can only trade with other such characters (the exception of GroupRestriction at level 80 holds too). GM accounts and bots on a visit (mod-playerbots, TofuSeek) are exempt.
+#        Description: Characters with at least one active challenge other than Progression can only trade with other such characters (characters that have finished one count too, as in GroupRestriction). GM accounts and bots on a visit (mod-playerbots, TofuSeek) are exempt.
 #        Default:     0 - Disabled
 #                     1 - Enabled
 #
@@ -55,7 +55,7 @@ ChallengeModes.AuctionRestriction = 0
 
 #    ChallengeModes.FullRun.Enable
 #        Description: On a character with Progression, no challenge ends at its DisableLevel: every rule stays until it beats the final raid (mod-individual-progression stage 18, hidden quest 66018, Halion), then all of its challenges end. With all six challenges (Hardcore, Self-Made, Threadbare, The Long Road, Wayfarer, and Exiled) on it is a full run, and also earns achievement 60299, Making the Impossible Possible.
-#            The level rewards still come at their level, once. From level 80 on it can also group with characters that have finished at least one challenge.
+#            The level rewards still come at their level, once.
 #            Progression holds them only while it is really applied (mod-individual-progression has reset the character to its start). When Progression is turned off for a character past level 80, its challenges end at the next login without that achievement.
 #            Read again by .reload config. Turning it off ends the challenges of every held character past level 80 at its next login, which cannot be undone.
 #        Default:     1 - Enabled

@@ -155,7 +155,7 @@ public:
     bool isFullRun(Player* player) const;
     // Fallen (Oathfallen, ChallengeModes_Fallen.cpp): on Hardcore, and it has died. Only a GM pardon ends it.
     bool isFallen(Player* player) const;
-    // Two characters may share a group when both or neither are restricted, or when Progression holds one at level 80 and the other has finished a challenge.
+    // Two characters may share a group when both or neither are restricted, or when the one that is not has finished a challenge: it is still a challenge character, and may deal with both sides.
     bool canGroupTogether(Player* first, Player* second) const;
     // The same rule for goods, when the other character may be offline: whether `player` may take from, or sell to, that character. GMs are free on both sides.
     bool canDealWith(Player* player, ObjectGuid other) const;

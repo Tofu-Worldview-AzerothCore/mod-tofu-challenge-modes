@@ -839,15 +839,16 @@ bool ChallengeModes::isEquipAllowed(Player* player, Item* item, std::string* rea
     ItemTemplate const* proto = item->GetTemplate();
     if (!proto)
         return true;
+    bool const heirloomAllowed = isHeirloomAllowed(player, proto);
 
-    if (challengeEnabledForPlayer(SETTING_SELF_CRAFTED, player) && !isSelfCraftedExempt(proto) && item->GetGuidValue(ITEM_FIELD_CREATOR) != player->GetGUID())
+    if (challengeEnabledForPlayer(SETTING_SELF_CRAFTED, player) && !heirloomAllowed && !isSelfCraftedExempt(proto) && item->GetGuidValue(ITEM_FIELD_CREATOR) != player->GetGUID())
     {
         if (reason)
             *reason = getDisplayName(SETTING_SELF_CRAFTED);
         return false;
     }
 
-    if (challengeEnabledForPlayer(SETTING_ITEM_QUALITY_LEVEL, player) && !isRareGearAllowed(player, proto) && proto->Class != ITEM_CLASS_CONTAINER && proto->Class != ITEM_CLASS_QUIVER && proto->Quality > itemQualityMax && !itemQualityExtraExemptItems.count(proto->ItemId))
+    if (challengeEnabledForPlayer(SETTING_ITEM_QUALITY_LEVEL, player) && !heirloomAllowed && !isRareGearAllowed(player, proto) && proto->Class != ITEM_CLASS_CONTAINER && proto->Class != ITEM_CLASS_QUIVER && proto->Quality > itemQualityMax && !itemQualityExtraExemptItems.count(proto->ItemId))
     {
         if (reason)
             *reason = getDisplayName(SETTING_ITEM_QUALITY_LEVEL);
@@ -862,6 +863,35 @@ bool ChallengeModes::isEquipAllowed(Player* player, Item* item, std::string* rea
     }
 
     return true;
+}
+
+// Self-Made and Threadbare with Progression: heirlooms are for raiding, so only at the level cap of the current stage (60, 70, or 80), never on the way to the next one.
+bool ChallengeModes::isHeirloomAllowed(Player* player, ItemTemplate const* proto) const
+{
+    if (!player || !proto || proto->Quality != ITEM_QUALITY_HEIRLOOM || !isHeldByProgression(player))
+        return false;
+#ifdef TOFU_HAS_INDIVIDUAL_PROGRESSION
+    return player->GetLevel() >= FULL_RUN_LEVEL || sIndividualProgression->isAtLevelCap(player);
+#else
+    return false;
+#endif
+}
+
+// Every other rule only ever allows more gear; this one ends when a stage raises the cap, whatever set the stage (a kill, a quest, a GM command).
+void ChallengeModes::checkHeirlooms(Player* player) const
+{
+    if (!player || !player->IsInWorld() || !enforceEquipmentEnabled)
+        return;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item || item->GetTemplate()->Quality != ITEM_QUALITY_HEIRLOOM || isEquipAllowed(player, item))
+            continue;
+        if (isHeldByProgression(player))
+            SendSys(player, "Your level cap went up, so your heirlooms come off. You can wear them again once you reach it.");
+        scheduleEquipmentCheck(player);
+        return;
+    }
 }
 
 // Every blue item belongs to an expansion by its item level; a required level past the old cap settles the few that the item level puts too early.
@@ -1046,6 +1076,12 @@ static std::string EndsText()
     return sChallengeModes->fullRunEnabled ? " Ends at level 80, or with Progression, when you beat the final raid." : " Ends at level 80.";
 }
 
+// Heirlooms on Self-Made and Threadbare (isHeirloomAllowed).
+static std::string HeirloomText()
+{
+    return sChallengeModes->fullRunEnabled ? " Heirlooms are allowed only with Progression, and only while you are at your level cap (60, 70, or 80). They come off while you level to the next one." : " Heirlooms are never allowed.";
+}
+
 std::string ChallengeModes::codeItemName(std::string const& group)
 {
     auto info = TCG_REWARD_INFO.find(group);
@@ -1059,9 +1095,9 @@ std::string ChallengeModes::describe(ChallengeModeSettings setting) const
         case SETTING_HARDCORE:
             return "Hardcore: if you die, this character is Oathfallen for good. It can only walk and talk on GM Island." + EndsText();
         case SETTING_SELF_CRAFTED:
-            return "Self-Made: you can only equip items you crafted yourself. Exempt: items needed for a quest, starting weapons and gear, tools such as fishing poles, shirts, tabards, and bags." + AlsoAllowed(setting) + EndsText();
+            return "Self-Made: you can only equip items you crafted yourself. Exempt: items needed for a quest, starting weapons and gear, tools such as fishing poles, shirts, tabards, and bags." + HeirloomText() + AlsoAllowed(setting) + EndsText();
         case SETTING_ITEM_QUALITY_LEVEL:
-            return "Threadbare: you can only wear gear of green (Uncommon) quality or lower. With Progression, once you reach an expansion's level cap you can also wear blue (Rare) gear from that expansion. Bags and quivers are exempt." + AlsoAllowed(setting) + EndsText();
+            return "Threadbare: you can only wear gear of green (Uncommon) quality or lower. With Progression, once you reach an expansion's level cap you can also wear blue (Rare) gear from that expansion, and you keep it when you move on. Bags and quivers are exempt." + HeirloomText() + AlsoAllowed(setting) + EndsText();
         case SETTING_ONE_RATE:
             return "The Long Road: your personal XP rate (.xp) is set to x1 and locked." + EndsText();
         case SETTING_QUEST_XP_ONLY:
@@ -1069,7 +1105,7 @@ std::string ChallengeModes::describe(ChallengeModeSettings setting) const
         case SETTING_EXILED:
             return "Exiled: you are banished from GM Island. No portal, hearthstone, or summons will take you there." + EndsText();
         case SETTING_PROGRESSION:
-            return std::string("Progression: the world opens up raid tier by raid tier, starting in Classic, and your level cap rises as you clear each tier. Each expansion you finish pays its own reward. Ends when you clear the final raid tier.") + (fullRunEnabled ? " Any challenge you take with it stays on past level 80 too, until you beat the final raid." : "");
+            return std::string("Progression: the world opens up raid tier by raid tier, starting in Classic, and your level cap rises as you clear each tier. Each expansion you finish pays its own reward.") + (fullRunEnabled ? " On Self-Made or Threadbare, you can wear heirlooms only while you are at your level cap." : "") + " Ends when you clear the final raid tier." + (fullRunEnabled ? " Any challenge you take with it stays on past level 80 too, until you beat the final raid." : "");
         case SETTING_SEMI_HARDCORE:
             return "Semi-Hardcore: dying destroys your worn gear and gold.";
         case SETTING_SLOW_XP_GAIN:
@@ -1093,7 +1129,11 @@ std::string ChallengeModes::describeGroupRule(ChallengeModeSettings setting) con
         text += " Items and gold in your mail must come from them, a GM, or the server.";
     if (auctionRestriction)
         text += " At the auction house you can only buy from them and the auction bot, and only they can buy from you.";
-    return text + (fullRunEnabled ? " With Progression, from level 80, characters that have finished a challenge count too." : "");
+    if (fullRunEnabled)
+        text += " With Progression, from level 80, characters that have finished a challenge count too.";
+    if (guildRestriction)
+        text += " It moves you into the challenge guild. You may leave it, but you can only join guilds led by a character that is on a challenge or has finished one.";
+    return text;
 }
 
 bool ChallengeModes::isCompleted(Player* player, ChallengeModeSettings setting) const
@@ -2221,7 +2261,7 @@ public:
     }
 };
 
-// Keeps the status buffs, and Wayfarer's flights, true to the character, whatever changed it (a challenge taken or ended, a raid stage, a GM command). World::Update calls this after the maps are done, so no map thread touches the players.
+// Keeps the status buffs, Wayfarer's flights, and the heirlooms of Self-Made and Threadbare true to the character, whatever changed it (a challenge taken or ended, a raid stage, a GM command). World::Update calls this after the maps are done, so no map thread touches the players.
 class ChallengeModes_StatusBuff : public WorldScript
 {
 public:
@@ -2248,6 +2288,7 @@ public:
             sChallengeModes->updateStatusBuff(player);
             sChallengeModes->turnOffInstantFlight(player); // a flight master's menu can turn it on again
             sChallengeModes->enforceExile(player);
+            sChallengeModes->checkHeirlooms(player);
         }
     }
 

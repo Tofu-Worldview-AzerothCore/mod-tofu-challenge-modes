@@ -172,6 +172,10 @@ public:
     bool isEquipAllowed(Player* player, Item* item, std::string* reason = nullptr) const;
     // Threadbare: whether a blue (Rare) item may be worn, because the character is on Progression and has reached the level cap of the item's expansion.
     bool isRareGearAllowed(Player* player, ItemTemplate const* proto) const;
+    // Self-Made and Threadbare: whether this heirloom may be worn now (with Progression, at the level cap).
+    bool isHeirloomAllowed(Player* player, ItemTemplate const* proto) const;
+    // Takes heirlooms off once they are no longer allowed; called every 5 seconds.
+    void checkHeirlooms(Player* player) const;
     // Wayfarer flies the ordinary way: turns the core's instant flight off for the character. True when it was on.
     bool turnOffInstantFlight(Player* player) const;
     // Exiled: whether the character is kept off GM Island, and whether a place is on it.

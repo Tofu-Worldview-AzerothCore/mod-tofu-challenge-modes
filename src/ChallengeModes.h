@@ -102,6 +102,7 @@ public:
     uint32 challengeGuildId = 0; // ChallengeModes.Guild.Id: guild a character joins when it takes its first challenge (0 = off); always a challenge guild
     bool guildRestriction = false; // ChallengeModes.Guild.Restriction: challenge guilds and other guilds do not mix (ChallengeModes_GuildRules)
     std::unordered_set<uint32> openGuildIds; // StarterGuild.Alliance and .Horde (mod-starter-guild): never a challenge guild, whoever leads it, because every new character joins it
+    bool progressionGroupsByExpansion = false; // IndividualProgression.Tofu.GroupByExpansion.Enable: mod-individual-progression keeps the rule, this module only describes it
     uint32 itemQualityMax = ITEM_QUALITY_UNCOMMON;
     uint32 outlandItemLevel = 85; // ItemQualityLevel.Rare.OutlandItemLevel: blue gear from this item level on is Outland's
     uint32 northrendItemLevel = 135; // ItemQualityLevel.Rare.NorthrendItemLevel: blue gear from this item level on is Northrend's

@@ -1106,7 +1106,7 @@ std::string ChallengeModes::describe(ChallengeModeSettings setting) const
         case SETTING_EXILED:
             return "Exiled: you are banished from GM Island. No portal, hearthstone, or summons will take you there." + EndsText();
         case SETTING_PROGRESSION:
-            return std::string("Progression: the world opens up raid tier by raid tier, starting in Classic, and your level cap rises as you clear each tier. Each expansion you finish pays its own reward.") + (fullRunEnabled ? " On Self-Made or Threadbare, you can wear heirlooms only while you are at your level cap." : "") + " Ends when you clear the final raid tier." + (fullRunEnabled ? " Any challenge you take with it stays on past level 80 too, until you beat the final raid." : "");
+            return std::string("Progression: the world opens up raid tier by raid tier, starting in Classic, and your level cap rises as you clear each tier. Each expansion you finish pays its own reward.") + (fullRunEnabled ? " On Self-Made or Threadbare, you can wear heirlooms only while you are at your level cap." : "") + " Ends when you clear the final raid tier." + (fullRunEnabled ? " Any challenge you take with it stays on past level 80 too, until you beat the final raid." : "") + (progressionGroupsByExpansion ? " You can only group with characters from the same expansion as you or an earlier one: another Progression character by its stage, everyone else by level (up to 60, 61 to 70, and 71 up)." : "");
         case SETTING_SEMI_HARDCORE:
             return "Semi-Hardcore: dying destroys your worn gear and gold.";
         case SETTING_SLOW_XP_GAIN:
@@ -1629,6 +1629,7 @@ private:
         sChallengeModes->blockDeathKnightSkip = sConfigMgr->GetOption<bool>("ChallengeModes.BlockDeathKnightSkip", true);
         sChallengeModes->challengeGuildId = sConfigMgr->GetOption<uint32>("ChallengeModes.Guild.Id", 0);
         sChallengeModes->guildRestriction = sConfigMgr->GetOption<bool>("ChallengeModes.Guild.Restriction", false);
+        sChallengeModes->progressionGroupsByExpansion = sConfigMgr->GetOption<bool>("IndividualProgression.Tofu.GroupByExpansion.Enable", false, false); // mod-individual-progression's own key
         sChallengeModes->openGuildIds.clear();
         for (char const* key : { "StarterGuild.Alliance", "StarterGuild.Horde" }) // mod-starter-guild's own keys
             if (uint32 const guildId = sConfigMgr->GetOption<uint32>(key, 0, false))

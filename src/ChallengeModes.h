@@ -74,6 +74,16 @@ enum ChallengeChoice : uint32
     CHALLENGE_CHOICE_YES  = 3  // took what it wanted
 };
 
+// Where a character stands under the rule for groups. Whoever runs a challenge groups with others that run or finished one; whoever finished one and runs none groups with everybody; whoever never took one groups with others like it and with those that finished one.
+enum ChallengeSide : uint8
+{
+    CHALLENGE_SIDE_FREE         = 0, // runs none, finished none; every random and class bot
+    CHALLENGE_SIDE_RUNNING      = 1, // at least one challenge other than Progression is on
+    CHALLENGE_SIDE_FINISHED     = 2, // runs none, finished at least one
+    CHALLENGE_SIDE_UNDECIDED    = 3, // a new character that has not answered the first-login question: no group at all
+    CHALLENGE_SIDE_NEVER_PLAYED = 4  // never logged in, so the question was never asked: no group at all
+};
+
 // A line of a challenge's short rules.
 enum ChallengeRuleKind : char
 {
@@ -167,6 +177,13 @@ public:
     bool isFallen(Player* player) const;
     // Two characters may share a group when both or neither are restricted, or when the one that is not has finished a challenge: it is still a challenge character, and may deal with both sides.
     bool canGroupTogether(Player* first, Player* second) const;
+    // The same rule for characters that may be offline. A group needs every pair to fit, so one that finished a challenge never brings the two sides together. mod-tofubots-adjustments and mod-autonomous-altbots go by these.
+    ChallengeSide sideOf(Player* player) const;
+    ChallengeSide sideOf(ObjectGuid character) const; // reads an offline character's settings from the database
+    ChallengeSide sideFromSaved(std::vector<PlayerSetting> const& challenges, std::vector<PlayerSetting> const& choice, uint8 level, uint8 classId, uint32 atLogin) const; // from rows the caller has read: character_settings of the sources mod-challenge-modes and mod-tofu-challenge-choice, and characters
+    static bool sidesFit(ChallengeSide first, ChallengeSide second);
+    ObjectGuid misfitInGroup(ObjectGuid character, Group const* group) const; // the first other member, offline ones too, that it does not fit; empty when it fits all of them
+    static std::string whyApart(std::string const& name, ChallengeSide side, std::string const& other, ChallengeSide otherSide); // why the first cannot join the other, for a third person to read
     // The same rule for goods, when the other character may be offline: whether `player` may take from, or sell to, that character. GMs are free on both sides.
     bool canDealWith(Player* player, ObjectGuid other) const;
     // Ends the challenges when a character with Progression beat the final raid, or when Progression does not hold a character past their DisableLevel (any more), then gives the full run's achievement if it is owed. Call it through scheduleFullRunCheck.

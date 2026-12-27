@@ -418,19 +418,55 @@ bool ChallengeModes::isFullRun(Player* player) const
 
 bool ChallengeModes::canGroupTogether(Player* first, Player* second) const
 {
-    if (isUndecided(first) || isUndecided(second))
+    return sidesFit(sideOf(first), sideOf(second));
+}
+
+bool ChallengeModes::sidesFit(ChallengeSide first, ChallengeSide second)
+{
+    if (first >= CHALLENGE_SIDE_UNDECIDED || second >= CHALLENGE_SIDE_UNDECIDED)
         return false;
-    bool const firstRestricted = hasRestrictingChallenge(first);
-    if (firstRestricted == hasRestrictingChallenge(second))
-        return true;
     // Whoever finished a challenge stays a challenge character, and may deal with both sides.
-    Player* other = firstRestricted ? second : first;
-    return other->GetPlayerSetting(SETTING_SOURCE, SETTING_COMPLETED).value != 0;
+    return first == second || first == CHALLENGE_SIDE_FINISHED || second == CHALLENGE_SIDE_FINISHED;
+}
+
+ChallengeSide ChallengeModes::sideOf(Player* player) const
+{
+    if (!player || !enabled())
+        return CHALLENGE_SIDE_FREE;
+    if (isUndecided(player))
+        return CHALLENGE_SIDE_UNDECIDED;
+    if (hasRestrictingChallenge(player))
+        return CHALLENGE_SIDE_RUNNING;
+    return player->GetPlayerSetting(SETTING_SOURCE, SETTING_COMPLETED).value ? CHALLENGE_SIDE_FINISHED : CHALLENGE_SIDE_FREE;
+}
+
+std::string ChallengeModes::whyApart(std::string const& name, ChallengeSide side, std::string const& other, ChallengeSide otherSide)
+{
+    if (side == CHALLENGE_SIDE_NEVER_PLAYED)
+        return name + " has never been logged in. Play it once first, then add it as an altbot.";
+    if (side == CHALLENGE_SIDE_UNDECIDED)
+        return UndecidedText(name);
+    if (otherSide == CHALLENGE_SIDE_UNDECIDED || otherSide == CHALLENGE_SIDE_NEVER_PLAYED)
+        return UndecidedText(other);
+    bool const running = side == CHALLENGE_SIDE_RUNNING;
+    return (running ? name : other) + " is on a challenge, and " + (running ? other : name) + " is not a Challenge Character. " + DEALINGS_RULE;
 }
 
 namespace
 {
     uint8 LastLevelToTake(uint8 classId) { return classId == CLASS_DEATH_KNIGHT ? 55 : 1; }
+
+    uint32 SavedValue(PlayerSettingVector const& settings, std::size_t index) { return index < settings.size() ? settings[index].value : 0; }
+
+    bool RunsOne(PlayerSettingVector const& challenges)
+    {
+        return std::any_of(ALL_CHALLENGES.begin(), ALL_CHALLENGES.end(), [&](ChallengeModeSettings setting) { return setting != SETTING_PROGRESSION && sChallengeModes->challengeEnabled(setting) && SavedValue(challenges, setting); });
+    }
+
+    bool IsOpenChoice(PlayerSettingVector const& choice, uint8 level, uint8 classId)
+    {
+        return sChallengeModes->firstLoginChoice && SavedValue(choice, 0) == CHALLENGE_CHOICE_OPEN && level <= LastLevelToTake(classId);
+    }
 
     // The module's settings of a character that may be offline.
     struct DealState
@@ -468,18 +504,10 @@ namespace
                 settings[fields[0].Get<std::string>()] = PlayerSettingsStore::ParseSettingsData(fields[1].Get<std::string>());
             } while (result->NextRow());
         }
-        auto const value = [&settings](std::string const& source, std::size_t index) -> uint32
-        {
-            auto const it = settings.find(source);
-            return it != settings.end() && index < it->second.size() ? it->second[index].value : 0;
-        };
-
-        for (ChallengeModeSettings setting : ALL_CHALLENGES)
-            if (setting != SETTING_PROGRESSION && sChallengeModes->challengeEnabled(setting) && value(SETTING_SOURCE, setting))
-                state.restricted = true;
-        state.finishedOne = value(SETTING_SOURCE, SETTING_COMPLETED) != 0;
+        state.restricted = RunsOne(settings[SETTING_SOURCE]);
+        state.finishedOne = SavedValue(settings[SETTING_SOURCE], SETTING_COMPLETED) != 0;
         CharacterCacheEntry const* cached = sCharacterCache->GetCharacterCacheByGuid(guid);
-        state.undecided = sChallengeModes->firstLoginChoice && value(CHOICE_SOURCE, 0) == CHALLENGE_CHOICE_OPEN && cached && cached->Level <= LastLevelToTake(cached->Class);
+        state.undecided = cached && IsOpenChoice(settings[CHOICE_SOURCE], cached->Level, cached->Class);
         uint32 const account = sCharacterCache->GetCharacterAccountIdByGuid(guid);
         state.gm = account && AccountMgr::GetSecurity(account) > SEC_PLAYER;
         return state;
@@ -489,6 +517,55 @@ namespace
 namespace
 {
     bool IsUndecidedOffline(ObjectGuid guid) { return ReadDealState(guid).undecided; }
+
+    // Bots of the random and class accounts are never asked, and most of them carry the core's first login flag until they are used.
+    bool IsBotAccount([[maybe_unused]] uint32 account)
+    {
+#ifdef TOFU_HAS_PLAYERBOTS
+        return sPlayerbotAIConfig.IsInRandomAccountList(account);
+#else
+        return false;
+#endif
+    }
+}
+
+ChallengeSide ChallengeModes::sideFromSaved(std::vector<PlayerSetting> const& challenges, std::vector<PlayerSetting> const& choice, uint8 level, uint8 classId, uint32 atLogin) const
+{
+    if (!enabled())
+        return CHALLENGE_SIDE_FREE;
+    if (firstLoginChoice && (atLogin & AT_LOGIN_FIRST))
+        return CHALLENGE_SIDE_NEVER_PLAYED;
+    if (IsOpenChoice(choice, level, classId))
+        return CHALLENGE_SIDE_UNDECIDED;
+    if (RunsOne(challenges))
+        return CHALLENGE_SIDE_RUNNING;
+    return SavedValue(challenges, SETTING_COMPLETED) ? CHALLENGE_SIDE_FINISHED : CHALLENGE_SIDE_FREE;
+}
+
+ChallengeSide ChallengeModes::sideOf(ObjectGuid character) const
+{
+    if (!enabled())
+        return CHALLENGE_SIDE_FREE;
+    if (Player* player = ObjectAccessor::FindConnectedPlayer(character))
+        return sideOf(player);
+    if (IsBotAccount(sCharacterCache->GetCharacterAccountIdByGuid(character)))
+        return CHALLENGE_SIDE_FREE;
+    if (firstLoginChoice)
+        if (QueryResult result = CharacterDatabase.Query("SELECT at_login FROM characters WHERE guid = {}", character.GetCounter()); result && ((*result)[0].Get<uint16>() & AT_LOGIN_FIRST))
+            return CHALLENGE_SIDE_NEVER_PLAYED;
+    DealState const state = ReadDealState(character);
+    return state.undecided ? CHALLENGE_SIDE_UNDECIDED : state.restricted ? CHALLENGE_SIDE_RUNNING : state.finishedOne ? CHALLENGE_SIDE_FINISHED : CHALLENGE_SIDE_FREE;
+}
+
+ObjectGuid ChallengeModes::misfitInGroup(ObjectGuid character, Group const* group) const
+{
+    if (!enabled() || !group)
+        return ObjectGuid::Empty;
+    ChallengeSide const side = sideOf(character);
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.guid != character && !sidesFit(side, sideOf(slot.guid)))
+            return slot.guid;
+    return ObjectGuid::Empty;
 }
 
 bool ChallengeModes::canDealWith(Player* player, ObjectGuid other) const
@@ -2204,9 +2281,19 @@ public:
         Player* invitee = ObjectAccessor::FindPlayerByName(membername, false);
         if (!invitee)
             return true; // the core reports the missing player itself
-        if (sChallengeModes->canGroupTogether(player, invitee))
+        if (!sChallengeModes->canGroupTogether(player, invitee))
+        {
+            SendSys(player, ApartText(player, invitee));
+            return false;
+        }
+        // He may fit both sides himself, so the rest of his group counts too.
+        Group* group = player->GetGroup();
+        if (group && (group->isBGGroup() || group->isBFGroup()))
+            group = player->GetOriginalGroup();
+        ObjectGuid const misfit = sChallengeModes->misfitInGroup(invitee->GetGUID(), group);
+        if (!misfit)
             return true;
-        SendSys(player, ApartText(player, invitee));
+        SendSys(player, ChallengeModes::whyApart(invitee->GetName(), sChallengeModes->sideOf(invitee), NameOf(misfit), sChallengeModes->sideOf(misfit)));
         return false;
     }
 
@@ -2214,18 +2301,11 @@ public:
     {
         if (!sChallengeModes->enabled() || !sChallengeModes->groupRestriction || !group || group->isBGGroup() || group->isBFGroup())
             return true;
-        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-        {
-            Player* member = ref->GetSource();
-            if (!member || member == player)
-                continue;
-            if (!sChallengeModes->canGroupTogether(player, member))
-            {
-                SendSys(player, ApartText(player, member));
-                return false;
-            }
-        }
-        return true;
+        ObjectGuid const misfit = sChallengeModes->misfitInGroup(player->GetGUID(), group);
+        if (!misfit)
+            return true;
+        SendSys(player, ApartText(player, misfit));
+        return false;
     }
 
     bool OnPlayerCanJoinLfg(Player* player, uint8 /*roles*/, std::set<uint32>& /*dungeons*/, std::string const& /*comment*/) override
@@ -2270,18 +2350,7 @@ public:
         Player* added = ObjectAccessor::FindConnectedPlayer(guid);
         if (!added)
             return;
-        ObjectGuid mismatch;
-        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-        {
-            Player* member = ref->GetSource();
-            if (!member || member == added)
-                continue;
-            if (!sChallengeModes->canGroupTogether(added, member))
-            {
-                mismatch = member->GetGUID();
-                break;
-            }
-        }
+        ObjectGuid const mismatch = sChallengeModes->misfitInGroup(guid, group);
         if (!mismatch)
             return;
 
@@ -2296,11 +2365,10 @@ public:
             if (!current || current->isBGGroup() || current->isBFGroup())
                 return;
             current->RemoveMember(guid, GROUP_REMOVEMETHOD_DEFAULT);
-            Player* member = ObjectAccessor::FindConnectedPlayer(mismatch);
-            SendSys(target, member ? ApartText(target, member) : DEALINGS_RULE);
+            SendSys(target, ApartText(target, mismatch));
             if (leaderGuid != guid)
                 if (Player* leader = ObjectAccessor::FindConnectedPlayer(leaderGuid))
-                    SendSys(leader, target->GetName() + " was removed from your group. " + (sChallengeModes->canGroupTogether(leader, target) ? DEALINGS_RULE : ApartText(leader, target)));
+                    SendSys(leader, target->GetName() + " was removed from your group. " + ChallengeModes::whyApart(target->GetName(), sChallengeModes->sideOf(target), NameOf(mismatch), sChallengeModes->sideOf(mismatch)));
         }, 100ms);
     }
 };

@@ -573,13 +573,12 @@ bool ChallengeModes::canDealWith(Player* player, ObjectGuid other) const
     if (!player || !enabled() || player->GetGUID() == other)
         return true;
     DealState const mine = ReadDealState(player);
-    if (mine.gm)
-        return true;
     DealState const theirs = ReadDealState(other);
-    if (theirs.gm)
-        return true;
+    // The first login's question comes before the exemption of GM accounts: nothing reaches a character before its challenges start, whoever gives it.
     if (mine.undecided || theirs.undecided)
         return false;
+    if (mine.gm || theirs.gm)
+        return true;
     if (mine.restricted == theirs.restricted)
         return true;
     // Exactly one of them is restricted; the other may have finished a challenge.
@@ -2818,7 +2817,7 @@ public:
         if (packet.GetOpcode() != CMSG_GUILD_BANK_SWAP_ITEMS && packet.GetOpcode() != CMSG_GUILD_BANK_WITHDRAW_MONEY)
             return true;
         Player* player = session ? session->GetPlayer() : nullptr;
-        if (!player || session->GetSecurity() > SEC_PLAYER || !sChallengeModes->isUndecided(player))
+        if (!player || !sChallengeModes->isUndecided(player))
             return true;
         SendSys(player, CHOICE_WAITS);
         return false;

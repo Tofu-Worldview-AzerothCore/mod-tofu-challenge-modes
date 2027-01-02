@@ -29,7 +29,7 @@ ChallengeModes.Enable = 1
 ChallengeModes.GroupRestriction = 1
 
 #    ChallengeModes.FirstLoginChoice.Enable
-#        Description: Every new character says at its first login whether it takes challenges, on the Journal's page Challenges and Progression: "never", or which ones. The answer is final. Until then it cannot group, trade, take items and gold from player mail, bid at auction, or use the guild bank, so nothing reaches it before its challenges start. A character that passes the level for challenges (1, or 55 on a death knight) without an answer has none. Characters from before the key was on, and random and addclass bots, are never asked. The trade, mail, auction, and grouping parts follow their own keys below and above. GM accounts wait like everyone else, and cannot give an undecided character anything by trade or mail; GM commands still work.
+#        Description: Every new character says at its first login whether it takes challenges, on the Journal's page Challenges & Progression: "never", or which ones. The answer is final. Until then it cannot group, trade, take items and gold from player mail, bid at auction, or use the guild bank, so nothing reaches it before its challenges start. A character that passes the level for challenges (1, or 55 on a death knight) without an answer has none. Characters from before the key was on, and random and addclass bots, are never asked. The trade, mail, auction, and grouping parts follow their own keys below and above. GM accounts wait like everyone else, and cannot give an undecided character anything by trade or mail; GM commands still work.
 #            Read again by .reload config.
 #        Default:     0 - Disabled
 #                     1 - Enabled

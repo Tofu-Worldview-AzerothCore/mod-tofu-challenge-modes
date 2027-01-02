@@ -83,7 +83,7 @@ namespace
     constexpr uint32 FULL_RUN_CRITERION_ASSET = 16000000 + 60656; // the made-up creature ID on its criterion 60656, which only this module advances
 
     std::string const CHOICE_SOURCE = "mod-tofu-challenge-choice"; // index 0, a ChallengeChoice
-    constexpr char const* CHOICE_WAITS = "Choose first whether this character takes challenges, on the Journal's page Challenges and Progression. Until then it cannot group, trade, take mail, bid at auction, or use the guild bank.";
+    constexpr char const* CHOICE_WAITS = "Choose first whether this character takes challenges, on the Journal's page Challenges & Progression. Until then it cannot group, trade, take mail, bid at auction, or use the guild bank.";
 
     // Values of SETTING_FULL_RUN_CREDIT.
     constexpr uint32 FULL_RUN_CREDIT_OWED = 1;

@@ -160,7 +160,7 @@ ChallengeModes.RewardMail.Sender = 16128
 
 ChallengeModes.Master.AchievementId = 60005
 ChallengeModes.Master.TcgCodeRewards = ""
-ChallengeModes.Master.ItemRewards = "54218 6, 50301 6"
+ChallengeModes.Master.ItemRewards = "54218 3, 900345 2, 50301 3, 900346 2, 900297 1, 900347 1"
 ChallengeModes.Master.GoldReward = 0
 ChallengeModes.Master.RewardMail.Subject = "Master of Challenges"
 ChallengeModes.Master.RewardMail.Body = "Champion,\n\nHardcore, Self-Made, Threadbare, The Long Road, Wayfarer, and Exiled: every challenge this world could set before you, and you met them all on a single life. No one in the memory of Dalaran has done the same.\n\nYou now stand among the leaders of Azeroth, and from this day all will know you as such. Every oath was sworn, and every oath was kept. The Kirin Tor have no gold for you, since you have shown that you need none. Landro Longshot has sent a parcel instead: six gift boxes and six pet boxes. Open them as a leader would, all at once.\n\nRhonin"
